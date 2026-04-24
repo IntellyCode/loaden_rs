@@ -1,6 +1,5 @@
 mod ads;
 mod analog_in;
-mod bno;
 mod board;
 mod busio;
 mod gpio;
@@ -15,18 +14,14 @@ mod pca;
 mod pca_rpi;
 mod pyrealsense;
 mod sim_flag;
-mod st3215;
 
 #[cfg(all(not(feature = "simulate"), target_os = "linux"))]
 mod ads_rpi;
-#[cfg(all(not(feature = "simulate"), target_os = "linux"))]
-mod bno_rpi;
 
 pub mod camera;
 
 pub use ads::*;
 pub use analog_in::*;
-pub use bno::*;
 pub use board::*;
 pub use busio::*;
 pub use camera::{Camera, ColorFrame, DepthFrame, DistortionModel, FakeCamera, Intrinsics, NumpyFrame};
@@ -42,9 +37,6 @@ pub use pca::*;
 pub use pca_rpi::{RpiPca9685, RpiPcaChannel};
 pub use pyrealsense::*;
 pub use sim_flag::*;
-pub use st3215::*;
 
 #[cfg(all(not(feature = "simulate"), target_os = "linux"))]
 pub use ads_rpi::RpiAds1115;
-#[cfg(all(not(feature = "simulate"), target_os = "linux"))]
-pub use bno_rpi::RpiBno055;

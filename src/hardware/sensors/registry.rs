@@ -6,7 +6,7 @@ use std::collections::HashSet;
 /// importlib-resolved factory paths.  In Rust, dynamic import resolution is not
 /// available; the factory functions are wired explicitly by other modules.  We
 /// therefore expose the set of valid keys only.
-pub const SENSOR_KEYS: &[&str] = &["motor_current", "imu", "microprocessor"];
+pub const SENSOR_KEYS: &[&str] = &["motor_current", "microprocessor"];
 
 /// Return the set of supported sensor keys.
 #[must_use]

@@ -47,24 +47,6 @@ fn main() {
     });
 
     // -------------------------------------------------------------------------
-    // BNO055 @ 0x29
-    // -------------------------------------------------------------------------
-    probe_section("BNO055 @ 0x29", || {
-        use loaden_rs::hardware::Bno055 as _;
-        use loaden_rs::hardware::RpiBno055;
-        RpiBno055::new(1, 0x29)
-            .map(|imu| {
-                let cal = imu.calibration_status();
-                let temp = imu.temperature();
-                format!(
-                    "cal=[sys={} gyr={} acc={} mag={}] temp={}°C",
-                    cal[0], cal[1], cal[2], cal[3], temp
-                )
-            })
-            .map_err(|e| format!("{e:?}"))
-    });
-
-    // -------------------------------------------------------------------------
     // GPIO (rppal)
     // -------------------------------------------------------------------------
     probe_section("GPIO (rppal)", || {

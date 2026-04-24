@@ -658,7 +658,6 @@ mod tests {
                 l_en: 4,
                 reversed: None,
             }],
-            servos: vec![],
             busses: BusSchema {
                 dc_pwm_frequency: 1000,
                 dc_pwm_source: "pca".into(),

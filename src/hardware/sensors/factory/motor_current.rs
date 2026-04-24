@@ -78,7 +78,6 @@ mod tests {
         use crate::config::{BusSchema, ControllerEntrySchema, LoggingSchema, LoggingLevel};
         let schema = RobotConfigSchema {
             motors,
-            servos: vec![],
             busses: BusSchema {
                 dc_pwm_frequency: 1000,
                 dc_pwm_source: "pca".to_string(),
