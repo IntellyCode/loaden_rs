@@ -4,6 +4,8 @@ mod bno;
 mod board;
 mod busio;
 mod gpio;
+#[cfg(feature = "hardware-rpi")]
+mod gpio_rpi;
 mod hailo;
 mod inputs;
 mod pca;
@@ -20,6 +22,8 @@ pub use board::*;
 pub use busio::*;
 pub use camera::{Camera, ColorFrame, DepthFrame, DistortionModel, FakeCamera, Intrinsics, NumpyFrame};
 pub use gpio::*;
+#[cfg(feature = "hardware-rpi")]
+pub use gpio_rpi::{RpiGpio, RpiPwm};
 pub use hailo::*;
 pub use inputs::*;
 pub use pca::*;
