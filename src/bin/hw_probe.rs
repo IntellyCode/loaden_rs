@@ -93,10 +93,12 @@ fn main() {
         let first = &devices[0];
         let serial = first
             .info(realsense_rust::kind::Rs2CameraInfo::SerialNumber)
-            .unwrap_or("?");
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "?".to_string());
         let model = first
             .info(realsense_rust::kind::Rs2CameraInfo::Name)
-            .unwrap_or("?");
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "?".to_string());
         Ok(format!("count={count} first={model} serial={serial}"))
     });
 
