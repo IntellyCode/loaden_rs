@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use thiserror::Error;
 
 use crate::config::Config;
-use crate::hardware::{FakeGamepad, Gamepad, UnpluggedError};
+use crate::hardware::{Gamepad, UnpluggedError};
 use crate::input::{Button, ControllerSignal};
 
 // ---------------------------------------------------------------------------
@@ -40,19 +40,19 @@ impl From<UnpluggedError> for ControllerError {
 // ---------------------------------------------------------------------------
 
 /// Aggregates buttons and exposes a coherent signal for consumers.
-pub struct Controller {
-    gamepad: Arc<Mutex<FakeGamepad>>,
+pub struct Controller<G: Gamepad> {
+    gamepad: Arc<Mutex<G>>,
     buttons: HashMap<String, Button>,
 }
 
-impl Controller {
+impl<G: Gamepad> Controller<G> {
     /// Initialise the controller using configured button mappings.
     ///
     /// Each entry in `config.controller()` becomes one [`Button`].
     ///
     /// # Errors
     /// Returns [`ControllerError`] if the gamepad connection cannot be established.
-    pub fn new(config: &Config, gamepad: Arc<Mutex<FakeGamepad>>) -> Result<Self, ControllerError> {
+    pub fn new(config: &Config, gamepad: Arc<Mutex<G>>) -> Result<Self, ControllerError> {
         let mut buttons = HashMap::new();
 
         for entry in config.controller() {

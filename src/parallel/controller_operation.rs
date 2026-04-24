@@ -22,25 +22,26 @@ use std::sync::Arc;
 
 use tracing::{info, warn};
 
+use crate::hardware::Gamepad;
 use crate::input::{Controller, ControllerSignal};
 use crate::parallel::context::Context;
 use crate::parallel::operation::Operation;
 use crate::processing::{ControllerProcessor, DataProcessor};
 
 /// Polls gamepad input and publishes a normalised `ControllerSignal` to context.
-pub struct ControllerOperation {
-    controller: Controller,
+pub struct ControllerOperation<G: Gamepad + Send + 'static> {
+    controller: Controller<G>,
     processor: ControllerProcessor,
     /// Shared context handle — callers read the latest signal from here.
     pub context: Arc<Context<ControllerSignal>>,
 }
 
-impl ControllerOperation {
+impl<G: Gamepad + Send + 'static> ControllerOperation<G> {
     /// Construct a `ControllerOperation`.
     ///
     /// `controller` must already be fully initialised (gamepad injected).
     /// `processor` normalises the raw signal values.
-    pub fn new(controller: Controller, processor: ControllerProcessor) -> Self {
+    pub fn new(controller: Controller<G>, processor: ControllerProcessor) -> Self {
         info!("ControllerOperation created");
         Self {
             controller,
@@ -59,7 +60,7 @@ impl ControllerOperation {
     ///
     /// Returns `(continue_running, signal)`.  `continue_running` is `false`
     /// when the `b_button` stop signal is received.
-    fn poll(&mut self) -> (bool, Option<ControllerSignal>) {
+    pub fn poll(&mut self) -> (bool, Option<ControllerSignal>) {
         match self.controller.update() {
             Ok(signal) => {
                 let stop = signal.get_value("b_button").is_some_and(|v| v != 0.0);
@@ -77,7 +78,7 @@ impl ControllerOperation {
 // Operation impl
 // ---------------------------------------------------------------------------
 
-impl Operation for ControllerOperation {
+impl<G: Gamepad + Send + 'static> Operation for ControllerOperation<G> {
     fn run_loop(&mut self) -> bool {
         let (cont, payload) = self.poll();
         if let Some(signal) = payload {
@@ -154,7 +155,7 @@ mod tests {
         }
     }
 
-    fn make_op() -> (ControllerOperation, Arc<Mutex<FakeGamepad>>) {
+    fn make_op() -> (ControllerOperation<FakeGamepad>, Arc<Mutex<FakeGamepad>>) {
         let config = Arc::new(crate::config::Config::from_schema(minimal_schema()));
         let gamepad = Arc::new(Mutex::new(FakeGamepad::new()));
         let controller = Controller::new(&config, Arc::clone(&gamepad)).expect("controller");

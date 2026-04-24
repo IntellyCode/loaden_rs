@@ -4,6 +4,7 @@ use thiserror::Error;
 /// Errors that can occur during inference.
 #[derive(Debug, Error)]
 pub enum InferenceError {
+    #[cfg(feature = "simulate")]
     #[error("ORT error: {0}")]
     OrtError(#[from] ort::Error),
     #[error("Invalid input shape: {0}")]
@@ -11,7 +12,7 @@ pub enum InferenceError {
     #[error("Model is closed")]
     Closed,
     /// HailoRT non-success status code (maps to `hailo_status` C enum).
-    #[cfg(feature = "hardware-hailo")]
+    #[cfg(all(not(feature = "simulate"), target_os = "linux"))]
     #[error("HailoRT status {0}")]
     Hailo(i32),
 }

@@ -15,20 +15,24 @@
 ///
 /// Mirrors `robot/parallel/vision_operation.py`.
 ///
-/// # ONNX-not-found strategy
+/// # Inference backend selection
 ///
-/// If either inference model fails to load (ONNX file missing, malformed, etc.)
+/// In `simulate` mode (default) ONNX Runtime is used and model paths must point to `.onnx` files.
+/// In real hardware mode (`--no-default-features` on Linux) the Hailo 8 NPU is used and model
+/// paths must point to `.hef` files.
+///
+/// # Not-found strategy
+///
+/// If either inference model fails to load (file missing, malformed, etc.)
 /// `VisionOperation::new` logs a warning and returns a **stub** that publishes
 /// empty tracks every iteration.  This keeps the binary always runnable even
-/// without real ONNX weights.  Swap in real files via `vision.inference.model`
-/// and `vision.reid.model` in `config.json` to enable the full pipeline.
+/// without real model weights.
 ///
 /// # YOLO output convention
 ///
-/// The ONNX YOLO model is expected to produce a tensor of shape
+/// The model is expected to produce a tensor of shape
 /// `(num_classes, max_det, 5)` where columns are `[y1, x1, y2, x2, conf]`
-/// (normalised to `[0,1]`).  This matches the Hailo output format used by the
-/// Python reference.  `VisionOperation` reshapes the raw `IxDyn` tensor into
+/// (normalised to `[0,1]`).  `VisionOperation` reshapes the raw `IxDyn` tensor into
 /// `Vec<Array2<f32>>` for `FindClass`.
 ///
 /// # TODO
@@ -51,17 +55,76 @@ use crate::processing::{DataProcessor, HumanGuideWorldPoints, VisionProcessor};
 use crate::guiding::HistogramGuiderParams;
 use crate::hardware::camera::{ColorFrame, DepthFrame};
 use crate::vision::{ByteTrack, IdentityGallery, PersonTrackMap};
-use crate::vision::inference::{BatchedOnnxInferenceModel, InferenceModel, OnnxInferenceModel};
+use crate::vision::inference::{InferenceModel};
 use crate::vision::processing::{FindClass, LetterBoxer, ReIDPreprocessor};
 use crate::utils::similarity::l2_normalize;
+
+// ---------------------------------------------------------------------------
+// Inference loader helpers — backend selected at compile time
+// ---------------------------------------------------------------------------
+
+#[cfg(feature = "simulate")]
+use crate::vision::inference::{BatchedOnnxInferenceModel, OnnxInferenceModel};
+
+#[cfg(all(not(feature = "simulate"), target_os = "linux"))]
+use crate::vision::inference::{BatchedHailoInferenceModel, HailoInferenceModel};
+
+/// Load the YOLO detector model from `path`.
+///
+/// Returns `None` if the file is missing or the model fails to initialise
+/// (stub mode — no crash).
+fn load_yolo(path: &PathBuf) -> Option<Box<dyn InferenceModel + Send>> {
+    #[cfg(feature = "simulate")]
+    {
+        OnnxInferenceModel::new(path)
+            .map_err(|e| {
+                warn!(error = %e, path = %path.display(), "VisionOperation: failed to load YOLO model — running in stub mode");
+            })
+            .ok()
+            .map(|m| Box::new(m) as Box<dyn InferenceModel + Send>)
+    }
+    #[cfg(all(not(feature = "simulate"), target_os = "linux"))]
+    {
+        HailoInferenceModel::new(path, 10_000)
+            .map_err(|e| {
+                warn!(error = %e, path = %path.display(), "VisionOperation: failed to load YOLO HEF model — running in stub mode");
+            })
+            .ok()
+            .map(|m| Box::new(m) as Box<dyn InferenceModel + Send>)
+    }
+}
+
+/// Load the ReID (OSNet) model from `path`.
+///
+/// Returns `None` if the file is missing or the model fails to initialise.
+fn load_osnet(path: &PathBuf) -> Option<Box<dyn InferenceModel + Send>> {
+    #[cfg(feature = "simulate")]
+    {
+        BatchedOnnxInferenceModel::new(path, 8)
+            .map_err(|e| {
+                warn!(error = %e, path = %path.display(), "VisionOperation: failed to load ReID model — running in stub mode");
+            })
+            .ok()
+            .map(|m| Box::new(m) as Box<dyn InferenceModel + Send>)
+    }
+    #[cfg(all(not(feature = "simulate"), target_os = "linux"))]
+    {
+        BatchedHailoInferenceModel::new(path, 10_000)
+            .map_err(|e| {
+                warn!(error = %e, path = %path.display(), "VisionOperation: failed to load ReID HEF model — running in stub mode");
+            })
+            .ok()
+            .map(|m| Box::new(m) as Box<dyn InferenceModel + Send>)
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Inner pipeline (real) vs. stub
 // ---------------------------------------------------------------------------
 
 struct RealPipeline {
-    inference: OnnxInferenceModel,
-    osnet: BatchedOnnxInferenceModel,
+    inference: Box<dyn InferenceModel + Send>,
+    osnet: Box<dyn InferenceModel + Send>,
     letterboxer: LetterBoxer,
     find_class: FindClass,
     tracker: ByteTrack,
@@ -85,7 +148,7 @@ struct RealPipeline {
 pub struct VisionOperation {
     pub context: Arc<Context<HashMap<i32, HumanGuideWorldPoints>>>,
     hw: Arc<HardwareContext>,
-    /// `None` = stub mode (ONNX not available).
+    /// `None` = stub mode (model not available).
     pipeline: Option<Box<RealPipeline>>,
     frame_index: u32,
     name: String,
@@ -131,31 +194,15 @@ impl VisionOperation {
         };
         let vision_processor = VisionProcessor::new(processor_params, depth_intrinsics);
 
-        // Load ONNX inference models — fall back to stub on error.
+        // Load inference models — fall back to stub on error.
         let yolo_path = PathBuf::from(&vision_cfg.inference.model);
-        let inference = match OnnxInferenceModel::new(&yolo_path) {
-            Ok(m) => m,
-            Err(e) => {
-                warn!(
-                    error = %e,
-                    path = %yolo_path.display(),
-                    "VisionOperation: failed to load YOLO model — running in stub mode"
-                );
-                return Self::stub(context, hw);
-            }
+        let Some(inference) = load_yolo(&yolo_path) else {
+            return Self::stub(context, hw);
         };
 
         let reid_path = PathBuf::from(&vision_cfg.reid.model);
-        let osnet = match BatchedOnnxInferenceModel::new(&reid_path, 8) {
-            Ok(m) => m,
-            Err(e) => {
-                warn!(
-                    error = %e,
-                    path = %reid_path.display(),
-                    "VisionOperation: failed to load ReID model — running in stub mode"
-                );
-                return Self::stub(context, hw);
-            }
+        let Some(osnet) = load_osnet(&reid_path) else {
+            return Self::stub(context, hw);
         };
 
         let camera_cfg = &vision_cfg.camera;
@@ -203,7 +250,7 @@ impl VisionOperation {
     /// Construct a stub (no-pipeline) instance.
     ///
     /// Used as the common return path when either the config block is missing
-    /// or an ONNX model fails to load.
+    /// or a model fails to load.
     fn stub(
         context: Arc<Context<HashMap<i32, HumanGuideWorldPoints>>>,
         hw: Arc<HardwareContext>,
@@ -240,7 +287,7 @@ impl VisionOperation {
             .unwrap_or_else(|| RgbImage::new(w as u32, h as u32))
     }
 
-    /// Interpret raw YOLO ONNX output as `Vec<Array2<f32>>` (one per class).
+    /// Interpret raw YOLO output as `Vec<Array2<f32>>` (one per class).
     ///
     /// Expected shape: `(num_classes, max_det, 5)` — columns `[y1, x1, y2, x2, conf]`.
     /// Falls back to an empty slice on unexpected shapes.

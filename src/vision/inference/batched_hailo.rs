@@ -8,7 +8,7 @@
 //! matches the Python model which calls `configured.run([bindings...])` in one
 //! synchronous call for each chunk.
 
-#![cfg(feature = "hardware-hailo")]
+#![cfg(all(not(feature = "simulate"), target_os = "linux"))]
 #![allow(unsafe_code)]
 
 use std::path::Path;
