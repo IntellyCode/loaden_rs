@@ -28,10 +28,10 @@ use hailort_sys::{
     ffi::{
         hailo_activate_network_group, hailo_configure_vdevice, hailo_create_hef_file,
         hailo_create_input_vstreams, hailo_create_output_vstreams, hailo_create_vdevice,
-        hailo_deactivate_network_group, hailo_hef_get_vstream_infos,
+        hailo_deactivate_network_group, hailo_hef_get_all_vstream_infos,
         hailo_init_configure_params_by_vdevice, hailo_init_vdevice_params,
-        hailo_input_vstream_write, hailo_output_vstream_read, hailo_release_hef,
-        hailo_release_input_vstream, hailo_release_output_vstream, hailo_release_vdevice,
+        hailo_release_hef, hailo_release_input_vstreams, hailo_release_output_vstreams,
+        hailo_release_vdevice, hailo_vstream_read_raw_buffer, hailo_vstream_write_raw_buffer,
     },
     handles::{
         hailo_activated_network_group, hailo_configured_network_group, hailo_hef,
@@ -232,7 +232,7 @@ impl HailoInferenceModel {
         unsafe {
             // SAFETY: `hef` is live; buffer has capacity `vstream_count`; NULL name
             // selects the default network group.
-            check(hailo_hef_get_vstream_infos(
+            check(hailo_hef_get_all_vstream_infos(
                 hef,
                 std::ptr::null(),
                 vstream_info_buf[0].as_mut_ptr(),
@@ -394,7 +394,7 @@ impl InferenceModel for HailoInferenceModel {
         unsafe {
             // SAFETY: `input_vstream` is live; `input_buffer` has the correct byte
             // count for the model's input shape as determined at construction time.
-            check(hailo_input_vstream_write(
+            check(hailo_vstream_write_raw_buffer(
                 self.input_vstream,
                 self.input_buffer.as_ptr().cast(),
                 self.input_buffer.len(),
@@ -404,7 +404,7 @@ impl InferenceModel for HailoInferenceModel {
         unsafe {
             // SAFETY: `output_vstream` is live; `output_buffer` has exactly
             // `output_elems * sizeof(f32)` bytes allocated for the output.
-            check(hailo_output_vstream_read(
+            check(hailo_vstream_read_raw_buffer(
                 self.output_vstream,
                 self.output_buffer.as_mut_ptr().cast(),
                 self.output_buffer.len(),
@@ -431,8 +431,9 @@ impl InferenceModel for HailoInferenceModel {
         unsafe {
             // SAFETY: all handles are live and in valid state; released in reverse
             // creation order to satisfy HailoRT ownership invariants.
-            hailo_release_output_vstream(self.output_vstream);
-            hailo_release_input_vstream(self.input_vstream);
+            // HailoRT 4.23 uses plural release functions that take a pointer + count.
+            hailo_release_output_vstreams(&self.output_vstream as *const _, 1);
+            hailo_release_input_vstreams(&self.input_vstream as *const _, 1);
             hailo_deactivate_network_group(self.activated_group);
             hailo_release_hef(self.hef);
             hailo_release_vdevice(self.vdevice);

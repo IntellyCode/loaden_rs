@@ -51,6 +51,9 @@ approx = "0.5"
 rand = "0.8"
 tempfile = "3"
 
+[patch.crates-io]
+hailort-sys = { path = "patches/hailort-sys" }
+
 [features]
 default = ["simulate"]
 simulate = ["dep:ort"]
