@@ -35,13 +35,16 @@ pub fn gilrs_event_to_evdev(ev: &gilrs::Event) -> Option<Event> {
     let (code, state) = match ev.event {
         // Axes
         EventType::AxisChanged(axis, value, _) => {
-            let code = match axis {
-                Axis::LeftStickX => "ABS_X",
-                Axis::LeftStickY => "ABS_Y",
-                Axis::RightStickX => "ABS_RX",
-                Axis::RightStickY => "ABS_RY",
-                Axis::LeftZ => "ABS_Z",
-                Axis::RightZ => "ABS_RZ",
+            let (code, value) = match axis {
+                Axis::LeftStickX => ("ABS_X", value),
+                // Y axes: gilrs emits +1 for stick UP, but evdev's native convention
+                // is 0 for UP / 255 for DOWN. Negate so downstream `inverted: true`
+                // in config.json gives the expected "push up = go forward" behavior.
+                Axis::LeftStickY => ("ABS_Y", -value),
+                Axis::RightStickX => ("ABS_RX", value),
+                Axis::RightStickY => ("ABS_RY", -value),
+                Axis::LeftZ => ("ABS_Z", value),
+                Axis::RightZ => ("ABS_RZ", value),
                 _ => return None,
             };
             let state = ((value + 1.0) * 127.5).round() as i32;
