@@ -8,7 +8,7 @@ use crate::utils::Data;
 ///
 /// `None` for a key means "signal present but value unknown / filtered out".
 /// A key absent from the map means the signal was not received at all.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ControllerSignal {
     /// Map of input name to its current optional state.
     pub values: HashMap<String, Option<f64>>,
