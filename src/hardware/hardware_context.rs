@@ -1,0 +1,127 @@
+use std::sync::{Mutex, MutexGuard};
+
+use tracing::warn;
+
+use super::modules::{
+    Ads1115, Bno055, Camera, FakeAds1115, FakeBno055, FakeCamera, FakeI2c, FakePca9685,
+    FakeSt3215, FakeVDevice, I2c, Pca9685, St3215, VDevice,
+};
+
+/// Central hardware context — owns every shared bus behind a `Mutex`.
+///
+/// Mirrors `HardwareContext` from the Python reference.  Each accessor
+/// acquires the matching mutex and returns the guard.  Downstream code
+/// can therefore use the buses as it would Python's `contextmanager`-based
+/// helpers: the lock is held for the duration of the guard's lifetime.
+///
+/// A single-struct design was chosen over a trait + impl pair because there
+/// is only one context shape per binary — feature flags / `SIMULATE` env-var
+/// decide which concrete buses are constructed, not a second impl type.
+pub struct HardwareContext {
+    i2c: Mutex<Box<dyn I2c>>,
+    pca: Mutex<Box<dyn Pca9685>>,
+    ads: Mutex<Box<dyn Ads1115>>,
+    imu: Mutex<Box<dyn Bno055>>,
+    servos: Mutex<Box<dyn St3215>>,
+    camera: Mutex<Box<dyn Camera>>,
+    hailo: Mutex<Box<dyn VDevice>>,
+}
+
+impl HardwareContext {
+    /// Construct a fully simulated context with all `Fake*` buses.
+    pub fn new() -> Self {
+        Self {
+            i2c: Mutex::new(Box::new(FakeI2c)),
+            pca: Mutex::new(Box::new(FakePca9685::new())),
+            ads: Mutex::new(Box::new(FakeAds1115::new())),
+            imu: Mutex::new(Box::new(FakeBno055::new())),
+            servos: Mutex::new(Box::new(FakeSt3215)),
+            camera: Mutex::new(Box::new(FakeCamera)),
+            hailo: Mutex::new(Box::new(FakeVDevice)),
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Bus accessors — each returns a MutexGuard for the lifetime of the call.
+    // -------------------------------------------------------------------------
+
+    pub fn i2c(&self) -> MutexGuard<'_, Box<dyn I2c>> {
+        self.i2c.lock().expect("i2c mutex poisoned")
+    }
+
+    pub fn pca(&self) -> MutexGuard<'_, Box<dyn Pca9685>> {
+        self.pca.lock().expect("pca mutex poisoned")
+    }
+
+    pub fn ads(&self) -> MutexGuard<'_, Box<dyn Ads1115>> {
+        self.ads.lock().expect("ads mutex poisoned")
+    }
+
+    pub fn imu(&self) -> MutexGuard<'_, Box<dyn Bno055>> {
+        self.imu.lock().expect("imu mutex poisoned")
+    }
+
+    pub fn servos(&self) -> MutexGuard<'_, Box<dyn St3215>> {
+        self.servos.lock().expect("servos mutex poisoned")
+    }
+
+    pub fn camera(&self) -> MutexGuard<'_, Box<dyn Camera>> {
+        self.camera.lock().expect("camera mutex poisoned")
+    }
+
+    pub fn hailo(&self) -> MutexGuard<'_, Box<dyn VDevice>> {
+        self.hailo.lock().expect("hailo mutex poisoned")
+    }
+
+    /// Acquire the ADS bus with an optional gain override applied before
+    /// returning the guard.
+    ///
+    /// Mirrors Python's `ads_channel(channel, gain)`.  The caller reads a
+    /// specific channel via `guard.read(ch)` and can convert the raw value
+    /// with `AnalogIn::voltage_from(raw)`.
+    pub fn ads_channel(&self, _ch: u8, gain: Option<i32>) -> MutexGuard<'_, Box<dyn Ads1115>> {
+        let mut guard = self.ads.lock().expect("ads mutex poisoned");
+        if let Some(g) = gain {
+            guard.set_gain(g);
+        }
+        guard
+    }
+}
+
+impl Default for HardwareContext {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for HardwareContext {
+    fn drop(&mut self) {
+        // Mirror Python's __del__: try to deinit PCA and close Camera.
+        // Failures are non-fatal — just log a warning.
+        if let Ok(mut pca) = self.pca.lock() {
+            pca.deinit();
+        } else {
+            warn!("HardwareContext drop: pca mutex poisoned, skipping deinit");
+        }
+
+        if let Ok(mut cam) = self.camera.lock() {
+            cam.close();
+        } else {
+            warn!("HardwareContext drop: camera mutex poisoned, skipping close");
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_new_hardware_context_does_not_panic() {
+        let _ctx = HardwareContext::new();
+    }
+}

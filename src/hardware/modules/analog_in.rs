@@ -1,28 +1,26 @@
-use super::ads::Ads1115;
-
-/// Mirrors `adafruit_ads1x15.analog_in.AnalogIn`.
+/// Lightweight channel descriptor for an ADS1115 input.
 ///
-/// Holds a reference to any `Ads1115` implementation and a channel index.
-/// `voltage()` converts the raw integer value using the same 0.000125 factor
-/// the Python stub uses.
-pub struct AnalogIn<A: Ads1115> {
-    ads: A,
-    channel: u8,
+/// Unlike the previous design, `AnalogIn` no longer owns an `Ads1115`.
+/// The caller is responsible for acquiring the ADS bus (via `HardwareContext`)
+/// and passing a raw integer value to the conversion helpers.
+///
+/// This matches how the Python `AnalogIn` is used inside `HardwareContext`:
+/// the single shared ADS instance is locked by the context manager, and
+/// each `AnalogIn` object merely wraps a channel index.
+pub struct AnalogIn {
+    /// ADS1115 channel index (0-based).
+    pub channel: u8,
 }
 
-impl<A: Ads1115> AnalogIn<A> {
-    pub fn new(ads: A, positive_pin: u8) -> Self {
-        Self {
-            ads,
-            channel: positive_pin,
-        }
+impl AnalogIn {
+    pub fn new(channel: u8) -> Self {
+        Self { channel }
     }
 
-    pub fn value(&self) -> i32 {
-        self.ads.read(self.channel)
-    }
-
-    pub fn voltage(&self) -> f64 {
-        self.value() as f64 * 0.000_125
+    /// Convert a raw ADS1115 integer reading to volts.
+    ///
+    /// Uses the same 0.000 125 V/LSB factor as the Python stub.
+    pub fn voltage_from(raw: i32) -> f64 {
+        raw as f64 * 0.000_125
     }
 }
