@@ -1,4 +1,4 @@
-#![cfg(feature = "hardware-realsense")]
+#![cfg(not(feature = "simulate"))]
 
 //! Intel RealSense camera driver using the `realsense-rust` safe high-level wrapper.
 //!

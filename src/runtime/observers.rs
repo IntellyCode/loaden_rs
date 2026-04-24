@@ -21,11 +21,13 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::hardware::FakeGamepad;
 use crate::parallel::ControllerOperation;
 
 /// A map from component ID to `ControllerOperation` observer.
 ///
 /// Mirrors `DataObservers = dict[int | str, OutputOperation]` — we use the
-/// concrete `ControllerOperation` type because it is the only observer in the
-/// current runtime path.  Future ports can extend this to a trait-object map.
-pub type DataObservers = HashMap<String, Arc<ControllerOperation>>;
+/// concrete `ControllerOperation<FakeGamepad>` type because it is the only
+/// observer in the current runtime path.  Future ports can extend this to a
+/// trait-object map.
+pub type DataObservers = HashMap<String, Arc<ControllerOperation<FakeGamepad>>>;

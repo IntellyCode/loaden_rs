@@ -19,11 +19,11 @@
 //!
 //! # Hardware availability
 //!
-//! `ControllerOperation::run_loop` blocks on `controller.update()`, which
-//! calls `FakeGamepad::read()`.  Without a real gamepad the thread blocks
-//! waiting for injected events.  The `run()` loop will therefore hang until a
-//! gamepad event is received.  This is expected and documented behaviour for
-//! the binary entry point.
+//! `ControllerOperation::run_loop` blocks on `controller.update()`, which calls
+//! `gamepad.read()`.  Without a real gamepad the thread blocks waiting for
+//! injected events.  The `run()` loop will therefore hang until a gamepad event
+//! is received.  This is expected and documented behaviour for the binary entry
+//! point.
 //!
 //! # Shared instruction queue
 //!
@@ -41,7 +41,7 @@ use std::time::Duration;
 use tracing::{info, warn};
 
 use crate::config::Config;
-use crate::hardware::{FakeGamepad, HardwareContext};
+use crate::hardware::HardwareContext;
 use crate::input::{Controller, ControllerSignal};
 use crate::instructions::{BaseDriverActions, InstructionQueue};
 use crate::motion::drivers::BaseDriver;
@@ -56,13 +56,49 @@ use crate::planning::ManualPlanner;
 use crate::processing::ControllerProcessor;
 use crate::runtime::executor::Executor;
 
+// ---------------------------------------------------------------------------
+// Gamepad type selection
+// ---------------------------------------------------------------------------
+
+/// The concrete gamepad type used at runtime, selected by feature flag.
+///
+/// In `simulate` mode (default): `FakeGamepad` — no hardware required.
+/// In real hardware mode (`--no-default-features`): `GilrsGamepad` via gilrs.
+#[cfg(feature = "simulate")]
+use crate::hardware::FakeGamepad;
+#[cfg(feature = "simulate")]
+type RuntimeGamepad = FakeGamepad;
+
+#[cfg(not(feature = "simulate"))]
+use crate::hardware::GilrsGamepad;
+#[cfg(not(feature = "simulate"))]
+type RuntimeGamepad = GilrsGamepad;
+
+/// Construct the runtime gamepad.
+fn build_gamepad() -> Arc<Mutex<RuntimeGamepad>> {
+    #[cfg(feature = "simulate")]
+    {
+        Arc::new(Mutex::new(FakeGamepad::new()))
+    }
+    #[cfg(not(feature = "simulate"))]
+    {
+        Arc::new(Mutex::new(
+            GilrsGamepad::new().expect("No gamepad detected — connect a gamepad and retry"),
+        ))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// ManualRobot
+// ---------------------------------------------------------------------------
+
 /// Wires controller and driver operations for manual teleoperation.
 pub struct ManualRobot {
     config: Arc<Config>,
     /// Shared context handle — accessible after the `controller_op` is moved into its runner.
     context: Arc<Context<ControllerSignal>>,
     /// Holds the `ControllerOperation` until `run()` moves it into the runner.
-    controller_op: Option<ControllerOperation>,
+    controller_op: Option<ControllerOperation<RuntimeGamepad>>,
     /// Holds the runner-side `BaseDriverOperation` until `run()` moves it.
     driver_op_for_runner: Option<BaseDriverOperation>,
     executor: Executor,
@@ -85,12 +121,11 @@ impl ManualRobot {
     pub fn new(config: Config) -> Self {
         let config = Arc::new(config);
 
-        // Hardware context (all fake/simulated in the current port)
+        // Hardware context
         let hw = Arc::new(HardwareContext::new());
 
         // --- ControllerOperation ---
-        // FakeGamepad is used — in production, a real Gamepad would be injected.
-        let gamepad = Arc::new(Mutex::new(FakeGamepad::new()));
+        let gamepad = build_gamepad();
         let controller = Controller::new(&config, Arc::clone(&gamepad))
             .expect("ManualRobot: failed to build Controller");
         let processor = ControllerProcessor::new(Arc::clone(&config));

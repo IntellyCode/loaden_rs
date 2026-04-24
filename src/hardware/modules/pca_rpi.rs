@@ -2,7 +2,7 @@
 //!
 //! Gated behind the `hardware-rpi` cargo feature.
 
-#![cfg(feature = "hardware-rpi")]
+#![cfg(all(not(feature = "simulate"), target_os = "linux"))]
 
 use std::convert::TryFrom;
 use std::sync::{Arc, Mutex};
@@ -128,7 +128,7 @@ impl PcaChannel for RpiPcaChannel {
 ///
 /// # Example
 /// ```no_run
-/// # #[cfg(feature = "hardware-rpi")]
+/// # #[cfg(all(not(feature = "simulate"), target_os = "linux"))]
 /// # {
 /// use loaden_rs::hardware::modules::RpiPca9685;
 /// use loaden_rs::hardware::modules::Pca9685 as Pca9685Trait;

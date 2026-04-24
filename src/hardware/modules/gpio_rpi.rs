@@ -1,4 +1,4 @@
-#![cfg(feature = "hardware-rpi")]
+#![cfg(all(not(feature = "simulate"), target_os = "linux"))]
 
 //! Real Raspberry Pi GPIO + PWM implementation backed by `rppal`.
 //!

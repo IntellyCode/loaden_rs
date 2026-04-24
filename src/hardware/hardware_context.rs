@@ -7,6 +7,9 @@ use super::modules::{
     FakeSt3215, FakeVDevice, Gpio, I2c, Pca9685, St3215, VDevice,
 };
 
+#[cfg(all(not(feature = "simulate"), target_os = "linux"))]
+use super::modules::{RealSenseCamera, RpiAds1115, RpiBno055, RpiGpio, RpiPca9685};
+
 /// Central hardware context — owns every shared bus behind a `Mutex`.
 ///
 /// Mirrors `HardwareContext` from the Python reference.  Each accessor
@@ -15,8 +18,8 @@ use super::modules::{
 /// helpers: the lock is held for the duration of the guard's lifetime.
 ///
 /// A single-struct design was chosen over a trait + impl pair because there
-/// is only one context shape per binary — feature flags / `SIMULATE` env-var
-/// decide which concrete buses are constructed, not a second impl type.
+/// is only one context shape per binary — the `simulate` feature flag decides
+/// which concrete buses are constructed, not a second impl type.
 pub struct HardwareContext {
     i2c: Mutex<Box<dyn I2c>>,
     pca: Mutex<Box<dyn Pca9685>>,
@@ -33,6 +36,7 @@ pub struct HardwareContext {
     pub gpio: Arc<Mutex<Box<dyn Gpio>>>,
 }
 
+#[cfg(feature = "simulate")]
 impl HardwareContext {
     /// Construct a fully simulated context with all `Fake*` buses.
     #[must_use]
@@ -49,7 +53,46 @@ impl HardwareContext {
             gpio: Arc::new(Mutex::new(Box::new(FakeGpio::new()))),
         }
     }
+}
 
+#[cfg(all(not(feature = "simulate"), target_os = "linux"))]
+impl HardwareContext {
+    /// Construct a real-hardware context targeting a Raspberry Pi.
+    ///
+    /// All initialisation failures are fatal — `.expect()` is used throughout
+    /// because there is no graceful fallback on real hardware.
+    ///
+    /// I2C bus addresses:
+    ///   - PCA9685  (PWM driver)   : bus 1, 0x40
+    ///   - ADS1115  (ADC)          : bus 1, 0x48
+    ///   - BNO055   (IMU)          : bus 1, 0x29
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            // In real mode each driver opens its own rppal::i2c handle; this
+            // field is unused but kept for API consistency.
+            i2c: Mutex::new(Box::new(FakeI2c)),
+            pca: Mutex::new(Box::new(
+                RpiPca9685::new(1, 0x40).expect("PCA9685 @ 0x40 on I2C bus 1"),
+            )),
+            servo_pca: Mutex::new(Box::new(FakePca9685::new())), // ST3215 servos skipped; servo_pca path is unused
+            ads: Mutex::new(Box::new(
+                RpiAds1115::new(1, 0x48).expect("ADS1115 @ 0x48 on I2C bus 1"),
+            )),
+            imu: Mutex::new(Box::new(
+                RpiBno055::new(1, 0x29).expect("BNO055 @ 0x29 on I2C bus 1"),
+            )),
+            servos: Mutex::new(Box::new(FakeSt3215::new())), // ST3215 explicitly skipped per user
+            camera: Mutex::new(Box::new(RealSenseCamera::new())),
+            hailo: Mutex::new(Box::new(FakeVDevice)), // Hailo inference is constructed separately in VisionOperation
+            gpio: Arc::new(Mutex::new(Box::new(
+                RpiGpio::new().expect("GPIO access — run as root or add user to gpio group"),
+            ))),
+        }
+    }
+}
+
+impl HardwareContext {
     // -------------------------------------------------------------------------
     // Bus accessors — each returns a MutexGuard for the lifetime of the call.
     // -------------------------------------------------------------------------

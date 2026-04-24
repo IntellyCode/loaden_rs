@@ -9,7 +9,7 @@
 //! Every `unsafe` block in this file calls exactly one FFI function and is preceded by
 //! a `// SAFETY:` comment explaining the invariants upheld by the caller.
 
-#![cfg(feature = "hardware-hailo")]
+#![cfg(all(not(feature = "simulate"), target_os = "linux"))]
 #![allow(unsafe_code)]
 
 use std::ffi::CString;

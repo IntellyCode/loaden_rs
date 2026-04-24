@@ -5,7 +5,7 @@
 //! so that downstream `Button` structs can compare against the config.json
 //! values unchanged.
 
-#![cfg(feature = "hardware-gamepad")]
+#![cfg(not(feature = "simulate"))]
 
 use std::sync::Mutex;
 
