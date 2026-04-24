@@ -4,8 +4,10 @@ mod bno;
 mod board;
 mod busio;
 mod gpio;
+mod hailo;
 mod pca;
 mod sim_flag;
+mod st3215;
 
 pub mod camera;
 
@@ -14,6 +16,9 @@ pub use analog_in::*;
 pub use bno::*;
 pub use board::*;
 pub use busio::*;
+pub use camera::{Camera, FakeCamera};
 pub use gpio::*;
+pub use hailo::*;
 pub use pca::*;
 pub use sim_flag::*;
+pub use st3215::*;
