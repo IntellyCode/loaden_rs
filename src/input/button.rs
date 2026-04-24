@@ -12,9 +12,9 @@ pub struct Button {
     pub name: String,
     /// Event code emitted by the controller.
     pub code: String,
-    _default: i32,
-    _last_value: i32,
-    _reported_missing: bool,
+    default: i32,
+    last_value: i32,
+    reported_missing: bool,
 }
 
 impl Button {
@@ -23,9 +23,9 @@ impl Button {
         Self {
             name: name.into(),
             code: code.into(),
-            _default: default,
-            _last_value: default,
-            _reported_missing: false,
+            default,
+            last_value: default,
+            reported_missing: false,
         }
     }
 
@@ -33,32 +33,32 @@ impl Button {
     pub fn read<'a>(&mut self, events: impl IntoIterator<Item = &'a Event>) -> i32 {
         for event in events {
             if event.code == self.code {
-                self._last_value = event.state;
-                self._reported_missing = false;
-                return self._last_value;
+                self.last_value = event.state;
+                self.reported_missing = false;
+                return self.last_value;
             }
         }
 
-        if !self._reported_missing {
+        if !self.reported_missing {
             tracing::debug!(
                 "Event for controller input '{}' (code {}) not present.",
                 self.name,
                 self.code
             );
-            self._reported_missing = true;
+            self.reported_missing = true;
         }
 
-        self._last_value
+        self.last_value
     }
 
     /// Return true when the button deviates from its default state.
     pub fn is_active(&self) -> bool {
-        self._last_value != self._default
+        self.last_value != self.default
     }
 
     /// Expose the last cached value without triggering a new read.
     pub fn last_value(&self) -> i32 {
-        self._last_value
+        self.last_value
     }
 }
 

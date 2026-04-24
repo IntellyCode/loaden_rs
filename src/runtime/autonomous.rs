@@ -232,14 +232,14 @@ impl AutonomousRobot {
         }
 
         if let Some(tid) = self.target_id {
-            return tracks.get(&tid).cloned();
+            return tracks.get(&tid).copied();
         }
 
         // Select the person with the lowest ID.
         let min_id = *tracks.keys().min().expect("tracks is non-empty");
         self.target_id = Some(min_id);
         info!(target_id = min_id, "AutonomousRobot: selected target person");
-        tracks.get(&min_id).cloned()
+        tracks.get(&min_id).copied()
     }
 }
 
@@ -284,11 +284,11 @@ mod tests {
                 return None;
             }
             if let Some(tid) = self.target_id {
-                return tracks.get(&tid).cloned();
+                return tracks.get(&tid).copied();
             }
             let min_id = *tracks.keys().min().unwrap();
             self.target_id = Some(min_id);
-            tracks.get(&min_id).cloned()
+            tracks.get(&min_id).copied()
         }
     }
 

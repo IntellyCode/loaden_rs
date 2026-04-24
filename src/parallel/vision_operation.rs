@@ -110,18 +110,15 @@ impl VisionOperation {
     pub fn new(config: &Config, hw: Arc<HardwareContext>) -> Self {
         let context = Arc::new(Context::new());
 
-        let vision_cfg = match config.vision() {
-            Some(v) => v,
-            None => {
-                warn!("VisionOperation: no 'vision' config block — running in stub mode");
-                return Self {
-                    context,
-                    hw,
-                    pipeline: None,
-                    frame_index: 0,
-                    name: "VisionOperation".to_string(),
-                };
-            }
+        let Some(vision_cfg) = config.vision() else {
+            warn!("VisionOperation: no 'vision' config block — running in stub mode");
+            return Self {
+                context,
+                hw,
+                pipeline: None,
+                frame_index: 0,
+                name: "VisionOperation".to_string(),
+            };
         };
 
         // Setup camera.

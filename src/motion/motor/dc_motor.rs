@@ -223,7 +223,7 @@ impl DCMotor {
         if speed.is_nan() || speed.is_infinite() {
             return Err(MotorError::Configuration("Speed must be numeric.".to_string()));
         }
-        let clamped = speed.max(-100.0).min(100.0);
+        let clamped = speed.clamp(-100.0, 100.0);
         if (clamped - speed).abs() > f64::EPSILON {
             warn!(motor = self.name, speed, "Received out-of-range speed request");
         }

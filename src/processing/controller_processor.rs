@@ -40,7 +40,7 @@ impl ControllerProcessor {
                         minm, maxm
                     ));
                 }
-                let def = default.unwrap_or((minm + maxm) / 2.0);
+                let def = default.unwrap_or(f64::midpoint(minm, maxm));
                 let upper = 100.0 * (value - def) / (maxm - def);
                 let lower = 100.0 * (value - def) / (def - minm);
                 let normalized = if value >= def { upper } else { lower };

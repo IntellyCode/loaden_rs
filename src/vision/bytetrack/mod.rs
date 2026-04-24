@@ -534,10 +534,8 @@ impl ByteTrack {
             let in_second_and_unmatched = u_active2
                 .iter()
                 .any(|&si| u_active_unmatched[si] == pi);
-            if in_second_and_unmatched {
-                if self.tracks[ti].state != TrackState::Lost {
-                    self.tracks[ti].state = TrackState::Lost;
-                }
+            if in_second_and_unmatched && self.tracks[ti].state != TrackState::Lost {
+                self.tracks[ti].state = TrackState::Lost;
             }
         }
 

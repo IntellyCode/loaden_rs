@@ -110,7 +110,7 @@ impl HistogramGuider {
         }
 
         // Subtract the minimum so the emptiest bin is 0.
-        let min_val = sums.iter().cloned().fold(f32::INFINITY, f32::min);
+        let min_val = sums.iter().copied().fold(f32::INFINITY, f32::min);
         let min_val = if min_val.is_infinite() { 0.0 } else { min_val };
         for v in sums.iter_mut() {
             *v -= min_val;
@@ -156,9 +156,8 @@ impl HistogramGuider {
 
         let chosen = empty_bins
             .iter()
-            .cloned()
-            .filter(|&i| (i as isize - straight_bin as isize).unsigned_abs() == min_offset)
-            .last()
+            .copied()
+            .rfind(|&i| (i as isize - straight_bin as isize).unsigned_abs() == min_offset)
             .unwrap();
 
         self.min_bin = Some(chosen);

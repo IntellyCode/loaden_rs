@@ -2,7 +2,6 @@ mod status;
 mod context;
 mod operation;
 pub mod input_operation;
-pub mod output_operation;
 pub mod base_driver_operation;
 pub mod controller_operation;
 pub mod sensor_operation;

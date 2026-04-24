@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::fmt::Write as FmtWrite;
 use std::path::Path;
 
 use tracing::warn;
@@ -39,7 +40,7 @@ pub fn setup_logging(
     if let Some(ml) = module_levels {
         for (module, lvl) in ml {
             let lvl = normalise_level(lvl);
-            filter_str.push_str(&format!(",{}={}", module, lvl));
+            let _ = write!(filter_str, ",{module}={lvl}");
         }
     }
 
@@ -92,12 +93,9 @@ pub fn var(name: &str, value: &str) {
 /// Normalise Python/loguru level names to tracing-compatible strings.
 fn normalise_level(level: &str) -> &str {
     match level.to_uppercase().as_str() {
-        "SUCCESS" => "info",
-        "CRITICAL" => "error",
-        "WARNING" => "warn",
-        "WARN" => "warn",
-        "ERROR" => "error",
-        "INFO" => "info",
+        "SUCCESS" | "INFO" => "info",
+        "CRITICAL" | "ERROR" => "error",
+        "WARNING" | "WARN" => "warn",
         "DEBUG" => "debug",
         "TRACE" => "trace",
         _ => "info",

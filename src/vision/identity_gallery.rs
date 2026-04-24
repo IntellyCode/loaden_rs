@@ -115,10 +115,10 @@ impl IdentityGallery {
 
         // Register new persons for unmatched detections.
         let mut new_rows: Vec<Array1<f32>> = Vec::new();
-        for det in 0..n_detections {
-            if ids[det].is_none() {
+        for (det, id) in ids.iter_mut().enumerate() {
+            if id.is_none() {
                 let person_id = n_persons + new_rows.len();
-                ids[det] = Some(person_id);
+                *id = Some(person_id);
                 new_rows.push(embeddings.column(det).to_owned());
             }
         }

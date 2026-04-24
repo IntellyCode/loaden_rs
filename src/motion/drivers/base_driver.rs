@@ -22,7 +22,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use tracing::{debug, info, warn};
+use tracing::{debug, info};
 
 use crate::config::Config;
 use crate::hardware::HardwareContext;
@@ -96,7 +96,7 @@ impl BaseDriver {
     /// with empty motors and all four wheel speeds initialised to 0.0.
     ///
     /// This lets tests exercise the pure math helpers (`rotate`, `strafe`,
-    /// `straight`, `set_speeds`, `_clamp_speed`, `_update_speed`) without
+    /// `straight`, `set_speeds`, `clamp_speed`, `update_speed`) without
     /// needing real hardware or config.
     ///
     /// Justified: `DCMotor::new` touches GPIO hardware; skipping it is the only
@@ -120,70 +120,62 @@ impl BaseDriver {
     /// Move all wheels at the same speed (forward or backward).
     pub fn straight(&mut self, target_speed: f64) {
         for name in WHEEL_ORDER {
-            let stepped = self._update_speed(name, target_speed);
-            let clamped = Self::_clamp_speed(stepped, target_speed);
+            let stepped = self.update_speed(name, target_speed);
+            let clamped = Self::clamp_speed(stepped, target_speed);
             *self.current_speeds.get_mut(name).expect("wheel registered") = clamped;
         }
-        self._drive();
+        self.drive();
     }
 
     /// Rotate in place: left wheels forward, right wheels backward (or vice
     /// versa).  Positive `target_speed` → clockwise rotation.
     pub fn rotate(&mut self, target_speed: f64) {
-        let fl = Self::_clamp_speed(self._update_speed("fl_motor",  target_speed),  target_speed);
-        let fr = Self::_clamp_speed(self._update_speed("fr_motor", -target_speed), -target_speed);
-        let bl = Self::_clamp_speed(self._update_speed("bl_motor",  target_speed),  target_speed);
-        let br = Self::_clamp_speed(self._update_speed("br_motor", -target_speed), -target_speed);
+        let fl = Self::clamp_speed(self.update_speed("fl_motor",  target_speed),  target_speed);
+        let fr = Self::clamp_speed(self.update_speed("fr_motor", -target_speed), -target_speed);
+        let bl = Self::clamp_speed(self.update_speed("bl_motor",  target_speed),  target_speed);
+        let br = Self::clamp_speed(self.update_speed("br_motor", -target_speed), -target_speed);
         self.current_speeds.insert("fl_motor".to_string(), fl);
         self.current_speeds.insert("fr_motor".to_string(), fr);
         self.current_speeds.insert("bl_motor".to_string(), bl);
         self.current_speeds.insert("br_motor".to_string(), br);
-        self._drive();
+        self.drive();
     }
 
     /// Strafe sideways using the mecanum wheel diagonal pattern.
     /// Positive `target_speed` → strafe right.
     pub fn strafe(&mut self, target_speed: f64) {
-        let fl = Self::_clamp_speed(self._update_speed("fl_motor",  target_speed),  target_speed);
-        let fr = Self::_clamp_speed(self._update_speed("fr_motor", -target_speed), -target_speed);
-        let bl = Self::_clamp_speed(self._update_speed("bl_motor", -target_speed), -target_speed);
-        let br = Self::_clamp_speed(self._update_speed("br_motor",  target_speed),  target_speed);
+        let fl = Self::clamp_speed(self.update_speed("fl_motor",  target_speed),  target_speed);
+        let fr = Self::clamp_speed(self.update_speed("fr_motor", -target_speed), -target_speed);
+        let bl = Self::clamp_speed(self.update_speed("bl_motor", -target_speed), -target_speed);
+        let br = Self::clamp_speed(self.update_speed("br_motor",  target_speed),  target_speed);
         self.current_speeds.insert("fl_motor".to_string(), fl);
         self.current_speeds.insert("fr_motor".to_string(), fr);
         self.current_speeds.insert("bl_motor".to_string(), bl);
         self.current_speeds.insert("br_motor".to_string(), br);
-        self._drive();
+        self.drive();
     }
 
     /// Set individual wheel speeds directly.
     ///
     /// Each speed is ramped and clamped before being applied.
     pub fn set_speeds(&mut self, fl: f64, fr: f64, bl: f64, br: f64) {
-        let fl_s = Self::_clamp_speed(self._update_speed("fl_motor", fl), fl);
-        let fr_s = Self::_clamp_speed(self._update_speed("fr_motor", fr), fr);
-        let bl_s = Self::_clamp_speed(self._update_speed("bl_motor", bl), bl);
-        let br_s = Self::_clamp_speed(self._update_speed("br_motor", br), br);
+        let fl_s = Self::clamp_speed(self.update_speed("fl_motor", fl), fl);
+        let fr_s = Self::clamp_speed(self.update_speed("fr_motor", fr), fr);
+        let bl_s = Self::clamp_speed(self.update_speed("bl_motor", bl), bl);
+        let br_s = Self::clamp_speed(self.update_speed("br_motor", br), br);
         self.current_speeds.insert("fl_motor".to_string(), fl_s);
         self.current_speeds.insert("fr_motor".to_string(), fr_s);
         self.current_speeds.insert("bl_motor".to_string(), bl_s);
         self.current_speeds.insert("br_motor".to_string(), br_s);
-        self._drive();
+        self.drive();
     }
 
     /// Stop all running motors and reset their speeds to 0.
     pub fn stop_all(&mut self) {
         for name in WHEEL_ORDER {
-            let motor = match self.motors.get_mut(name) {
-                Some(m) => m,
-                None => continue,
-            };
+            let Some(motor) = self.motors.get_mut(name) else { continue };
             if motor.is_running() {
-                if let Err(e) = {
-                    motor.stop();
-                    Ok::<(), MotorError>(())
-                } {
-                    warn!(motor = name, error = %e, "Failed to stop motor");
-                }
+                motor.stop();
                 *self.current_speeds.get_mut(name).expect("wheel registered") = 0.0;
             }
         }
@@ -209,11 +201,11 @@ impl BaseDriver {
     ///
     /// Mirrors `BaseDriver._update_speed`.  If `|delta| < SPEED_STEP` AND
     /// `|target_speed| < SPEED_STEP`, returns `0.0` (snap-to-zero dead zone).
-    fn _update_speed(&self, motor_name: &str, target_speed: f64) -> f64 {
+    fn update_speed(&self, motor_name: &str, target_speed: f64) -> f64 {
         let current = *self
             .current_speeds
             .get(motor_name)
-            .unwrap_or_else(|| panic!("Motor {} not registered", motor_name));
+            .unwrap_or_else(|| panic!("Motor {motor_name} not registered"));
 
         let delta = target_speed - current;
 
@@ -228,7 +220,7 @@ impl BaseDriver {
     /// Clamp `new_speed` so it does not overshoot `target`.
     ///
     /// Mirrors `BaseDriver._clamp_speed`.
-    pub fn _clamp_speed(new_speed: f64, target: f64) -> f64 {
+    pub fn clamp_speed(new_speed: f64, target: f64) -> f64 {
         if target > 0.0 {
             new_speed.min(target)
         } else if target < 0.0 {
@@ -242,17 +234,11 @@ impl BaseDriver {
     ///
     /// Mirrors `BaseDriver._drive`.  Skips hardware calls when the motor map
     /// is empty (e.g. in test-only instances).
-    fn _drive(&mut self) {
+    fn drive(&mut self) {
         for name in WHEEL_ORDER {
-            let value = match self.current_speeds.get(name) {
-                Some(&v) => v,
-                None => continue,
-            };
-            crate::logs::tab(name, &format!("{:.2}", value));
-            let motor = match self.motors.get_mut(name) {
-                Some(m) => m,
-                None => continue,
-            };
+            let Some(&value) = self.current_speeds.get(name) else { continue };
+            crate::logs::tab(name, &format!("{value:.2}"));
+            let Some(motor) = self.motors.get_mut(name) else { continue };
             if motor.is_running() {
                 motor.set_speed(value);
             } else {
@@ -345,17 +331,17 @@ mod tests {
 
     #[test]
     fn test_clamp_speed_prevents_positive_overshoot() {
-        assert_eq!(BaseDriver::_clamp_speed(105.0, 100.0), 100.0);
+        assert_eq!(BaseDriver::clamp_speed(105.0, 100.0), 100.0);
     }
 
     #[test]
     fn test_clamp_speed_prevents_negative_overshoot() {
-        assert_eq!(BaseDriver::_clamp_speed(-105.0, -100.0), -100.0);
+        assert_eq!(BaseDriver::clamp_speed(-105.0, -100.0), -100.0);
     }
 
     #[test]
     fn test_clamp_speed_passes_through_at_zero_target() {
-        assert_eq!(BaseDriver::_clamp_speed(5.0, 0.0), 5.0);
+        assert_eq!(BaseDriver::clamp_speed(5.0, 0.0), 5.0);
     }
 
     // -----------------------------------------------------------------------
