@@ -2,9 +2,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use tracing::warn;
 
-use super::modules::{Ads1115, Camera, FakeI2c, FakePca9685, FakeVDevice, Gpio, I2c, Pca9685, VDevice};
+use super::modules::{Ads1115, Camera, FakeI2c, FakeVDevice, Gpio, I2c, Pca9685, VDevice};
 #[cfg(feature = "simulate")]
-use super::modules::{FakeAds1115, FakeCamera, FakeGpio};
+use super::modules::{FakeAds1115, FakeCamera, FakeGpio, FakePca9685};
 
 #[cfg(all(not(feature = "simulate"), target_os = "linux"))]
 use super::modules::{RpiAds1115, RpiGpio, RpiPca9685};
