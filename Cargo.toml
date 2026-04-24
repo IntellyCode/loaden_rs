@@ -37,6 +37,7 @@ ads1x1x = { version = "0.3", optional = true }
 bno055 = { version = "0.4", optional = true }
 gilrs = { version = "0.11", optional = true }
 realsense-rust = { version = "1.3", optional = true }
+hailort-sys = { version = "0.1.1", optional = true }
 
 [dev-dependencies]
 approx = "0.5"
@@ -47,3 +48,4 @@ tempfile = "3"
 hardware-rpi = ["dep:rppal", "dep:pwm-pca9685", "dep:ads1x1x", "dep:bno055"]
 hardware-gamepad = ["dep:gilrs"]
 hardware-realsense = ["dep:realsense-rust"]
+hardware-hailo = ["dep:hailort-sys"]

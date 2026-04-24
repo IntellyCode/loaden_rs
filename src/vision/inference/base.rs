@@ -10,6 +10,10 @@ pub enum InferenceError {
     InvalidShape(String),
     #[error("Model is closed")]
     Closed,
+    /// HailoRT non-success status code (maps to `hailo_status` C enum).
+    #[cfg(feature = "hardware-hailo")]
+    #[error("HailoRT status {0}")]
+    Hailo(i32),
 }
 
 /// Base trait for all inference models.
