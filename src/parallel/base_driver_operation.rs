@@ -1,22 +1,22 @@
-/// BaseDriverOperation — concrete InputOperation for the mecanum base driver.
-///
-/// Mirrors `robot/parallel/base_driver_operation.py`.
-///
-/// # Design
-///
-/// - Owns an `Arc<InstructionQueue>` (size 1 — always keep only the latest command).
-/// - Owns an `Arc<Mutex<dyn BaseDriverActions>>` so the operation thread can
-///   call driver methods while external code can still reach the driver via the
-///   same `Arc` clone (e.g. for shutdown).
-/// - Implements [`Operation`] directly: `run_loop` drains the queue with a
-///   non-blocking get and executes the current instruction against the driver.
-/// - Implements [`InputSink`] so planners/executors can push instructions
-///   without holding a reference to the concrete struct.
-///
-/// # Queue semantics
-///
-/// `queue_size = 1` matches Python — only the latest command is kept; older
-/// ones are evicted.  This is already handled by `InstructionQueue::put`.
+//! `BaseDriverOperation` — concrete `InputOperation` for the mecanum base driver.
+//!
+//! Mirrors `robot/parallel/base_driver_operation.py`.
+//!
+//! # Design
+//!
+//! - Owns an `Arc<InstructionQueue>` (size 1 — always keep only the latest command).
+//! - Owns an `Arc<Mutex<dyn BaseDriverActions>>` so the operation thread can
+//!   call driver methods while external code can still reach the driver via the
+//!   same `Arc` clone (e.g. for shutdown).
+//! - Implements [`Operation`] directly: `run_loop` drains the queue with a
+//!   non-blocking get and executes the current instruction against the driver.
+//! - Implements [`InputSink`] so planners/executors can push instructions
+//!   without holding a reference to the concrete struct.
+//!
+//! # Queue semantics
+//!
+//! `queue_size = 1` matches Python — only the latest command is kept; older
+//! ones are evicted.  This is already handled by `InstructionQueue::put`.
 
 use std::sync::{Arc, Mutex};
 
@@ -27,7 +27,7 @@ use crate::instructions::{BaseDriverActions, BaseDriverInstruction, EmptyInstruc
 use crate::parallel::input_operation::InputSink;
 use crate::parallel::operation::Operation;
 
-/// Concrete InputOperation that drains `BaseDriverInstruction`s and executes
+/// Concrete `InputOperation` that drains `BaseDriverInstruction`s and executes
 /// them against a `BaseDriverActions` implementation.
 pub struct BaseDriverOperation {
     /// The backing driver (e.g. `BaseDriver`).
@@ -208,7 +208,7 @@ mod tests {
     }
 
     /// Mirrors `test_base_driver_operation_executes_instruction`:
-    /// after bootstrap (EmptyInstruction done) the queued Straight executes.
+    /// after bootstrap (`EmptyInstruction` done) the queued `Straight` executes.
     #[test]
     fn test_base_driver_operation_executes_instruction() {
         let (mut op, log) = make_op();
@@ -225,7 +225,7 @@ mod tests {
     }
 
     /// Mirrors `test_base_driver_operation_keeps_latest_instruction_when_backlogged`:
-    /// with queue_size=1, only the latest instruction survives; the first is evicted.
+    /// with `queue_size=1`, only the latest instruction survives; the first is evicted.
     #[test]
     fn test_base_driver_operation_keeps_latest_instruction_when_backlogged() {
         let (mut op, log) = make_op();
@@ -245,7 +245,7 @@ mod tests {
         assert_eq!(guard[0].1, 30.0);
     }
 
-    /// Pushing a Strafe via InputSink trait reaches the queue.
+    /// Pushing a `Strafe` via `InputSink` trait reaches the queue.
     #[test]
     fn test_input_sink_put_reaches_queue() {
         let (mut op, log) = make_op();

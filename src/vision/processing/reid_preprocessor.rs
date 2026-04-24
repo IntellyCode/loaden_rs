@@ -1,12 +1,12 @@
 use image::{RgbImage, imageops};
 use ndarray::{Array4, Array2};
 
-/// Target height for OSNet input.
+/// Target height for `OSNet` input.
 pub const TARGET_HEIGHT: u32 = 256;
-/// Target width for OSNet input.
+/// Target width for `OSNet` input.
 pub const TARGET_WIDTH: u32 = 128;
 
-/// Crop and resize person detections for OSNet re-identification.
+/// Crop and resize person detections for `OSNet` re-identification.
 ///
 /// Mirrors Python `ReIDPreprocessor`: for each bounding box in `boxes`, crops
 /// the corresponding region from `frame`, resizes it to `(TARGET_HEIGHT,
@@ -19,7 +19,7 @@ impl ReIDPreprocessor {
         Self
     }
 
-    /// Crop and resize bounding boxes for OSNet input.
+    /// Crop and resize bounding boxes for `OSNet` input.
     ///
     /// # Arguments
     /// * `frame` — Full RGB frame.

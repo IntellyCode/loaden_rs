@@ -1,4 +1,4 @@
-/// Hailo AI accelerator (VDevice) abstraction.
+/// Hailo AI accelerator (`VDevice`) abstraction.
 ///
 /// Real implementation will be added later.  This stub exists so that
 /// `HardwareContext` has a type to refer to.
@@ -10,7 +10,7 @@ pub trait VDevice: Send + Sync {
 // Sim impl
 // ---------------------------------------------------------------------------
 
-/// No-op VDevice stub for simulation.
+/// No-op `VDevice` stub for simulation.
 pub struct FakeVDevice;
 
 impl VDevice for FakeVDevice {

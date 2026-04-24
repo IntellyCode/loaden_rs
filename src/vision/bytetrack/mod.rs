@@ -1,16 +1,16 @@
-//! ByteTrack multi-object tracker (per_class=False mode).
+//! `ByteTrack` multi-object tracker (`per_class=False` mode).
 //!
-//! Hand-ported from the ByteTrack paper algorithm and the Ultralytics/boxmot
+//! Hand-ported from the `ByteTrack` paper algorithm and the `Ultralytics`/`boxmot`
 //! reference implementation.  Implements:
-//!   - Kalman filter on XYAH state (x_center, y_center, aspect_ratio, height, velocities).
+//!   - Kalman filter on XYAH state (`x_center`, `y_center`, `aspect_ratio`, height, velocities).
 //!   - Two-stage Hungarian association (high-score → all tracks, low-score → tracked-only).
 //!   - Track lifecycle: Tentative → Confirmed → Lost → Removed.
 //!
-//! Simplifications vs. full boxmot ByteTrack:
-//!   - per_class=True not implemented (class IDs are passed through but ignored during matching).
+//! Simplifications vs. full `boxmot` `ByteTrack`:
+//!   - `per_class=True` not implemented (class IDs are passed through but ignored during matching).
 //!   - Camera-motion compensation (GMC) not implemented.
-//!   - fuse_score not implemented.
-//!   - Duplicate-track removal based on IoU overlap not implemented (simple enough cases don't need it).
+//!   - `fuse_score` not implemented.
+//!   - Duplicate-track removal based on `IoU` overlap not implemented (simple enough cases don't need it).
 
 use nalgebra::{SMatrix, SVector};
 use ndarray::Array2;
@@ -61,7 +61,7 @@ impl BoundingBox {
     }
 }
 
-/// IoU distance between two boxes: `1.0 - IoU`.
+/// `IoU` distance between two boxes: `1.0 - IoU`.
 fn iou_distance(a: &BoundingBox, b: &BoundingBox) -> f32 {
     let inter_x1 = a.x1.max(b.x1);
     let inter_y1 = a.y1.max(b.y1);
@@ -87,9 +87,9 @@ fn iou_distance(a: &BoundingBox, b: &BoundingBox) -> f32 {
 /// State vector: `[cx, cy, a, h, vcx, vcy, va, vh]`  (8-dimensional)
 /// Observation:  `[cx, cy, a, h]`                     (4-dimensional)
 ///
-/// Noise weights from the ByteTrack / Ultralytics reference:
-///   std_weight_position = 1/20
-///   std_weight_velocity = 1/160
+/// Noise weights from the `ByteTrack` / `Ultralytics` reference:
+///   `std_weight_position` = 1/20
+///   `std_weight_velocity` = 1/160
 #[derive(Debug, Clone)]
 pub struct KalmanFilter {
     /// Mean state estimate (8-vector).
@@ -104,7 +104,7 @@ const STD_WEIGHT_VEL: f64 = 1.0 / 160.0;
 /// Build the constant-velocity motion matrix F (8×8).
 ///
 /// F = I₈ with identity block plus dt=1 off-diagonal for (pos, vel) coupling:
-///   x_{k+1} = x_k + vx_k  etc.
+///   `x_{k+1}` = `x_k` + `vx_k`  etc.
 fn motion_matrix() -> SMatrix<f64, 8, 8> {
     let mut f = SMatrix::<f64, 8, 8>::identity();
     // Upper-right 4×4 block: position += velocity * dt (dt=1)
@@ -320,7 +320,7 @@ fn bbox_to_xyah(b: &BoundingBox) -> SVector<f64, 4> {
 const SCALE: f64 = 1_000_000.0;
 const BLOCKED: i64 = i64::MAX / 4;
 
-/// Run Hungarian assignment on an IoU distance matrix.
+/// Run Hungarian assignment on an `IoU` distance matrix.
 ///
 /// Returns `(matches, unmatched_tracks, unmatched_detections)` where:
 ///   - `matches` = `Vec<(track_idx, det_idx)>`
@@ -396,7 +396,7 @@ fn linear_assignment(
 
 // ── ByteTrack ─────────────────────────────────────────────────────────────────
 
-/// ByteTrack multi-object tracker.
+/// `ByteTrack` multi-object tracker.
 pub struct ByteTrack {
     tracks: Vec<Track>,
     next_track_id: i32,

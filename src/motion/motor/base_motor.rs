@@ -1,22 +1,22 @@
-/// Lifecycle guard helpers shared across motor implementations.
-///
-/// Mirrors `robot/motion/motor/base_motor.py`.
-///
-/// # Design decision — duplicate vs trait-with-defaults
-///
-/// The orchestrator's preference is to *duplicate* the five-line lifecycle
-/// guard in each concrete motor rather than introducing a `Motor: MotorProtocol`
-/// supertrait with default `start`/`stop` implementations.  This avoids
-/// the accessor-method indirection (`fn state(&self) -> &MotorState; fn
-/// state_mut(&mut self) -> &mut MotorState`) that a trait-default approach
-/// requires.  Each concrete motor embeds a `running: bool` flag and
-/// calls the `lifecycle_start` / `lifecycle_stop` free functions below to
-/// keep the guard logic in one place while still being copy-free at the
-/// source level.
-///
-/// The free functions return `true` when the motor should proceed with its
-/// hardware operation, and `false` when the guard blocked the call (motor
-/// already running / already stopped).
+//! Lifecycle guard helpers shared across motor implementations.
+//!
+//! Mirrors `robot/motion/motor/base_motor.py`.
+//!
+//! # Design decision — duplicate vs trait-with-defaults
+//!
+//! The orchestrator's preference is to *duplicate* the five-line lifecycle
+//! guard in each concrete motor rather than introducing a `Motor: MotorProtocol`
+//! supertrait with default `start`/`stop` implementations.  This avoids
+//! the accessor-method indirection (`fn state(&self) -> &MotorState; fn
+//! state_mut(&mut self) -> &mut MotorState`) that a trait-default approach
+//! requires.  Each concrete motor embeds a `running: bool` flag and
+//! calls the `lifecycle_start` / `lifecycle_stop` free functions below to
+//! keep the guard logic in one place while still being copy-free at the
+//! source level.
+//!
+//! The free functions return `true` when the motor should proceed with its
+//! hardware operation, and `false` when the guard blocked the call (motor
+//! already running / already stopped).
 
 use tracing::{info, warn};
 

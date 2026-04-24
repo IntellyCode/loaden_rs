@@ -1,19 +1,19 @@
-/// SensorOperation — concrete OutputOperation that polls sensor groups.
-///
-/// Mirrors `robot/parallel/sensor_operation.py`.
-///
-/// # Design
-///
-/// - Holds `sensor_groups: HashMap<String, Vec<Box<dyn Sensor>>>` built at
-///   construction time from `config.sensors()` via `build_sensor_group`.
-/// - `run_loop` iterates every sensor, collects readings into a `SensorReadings`
-///   struct, writes to context, and always returns `true` (runs indefinitely).
-/// - Context is an `Arc<Context<SensorReadings>>` so callers can read snapshots.
-///
-/// # Python mapping
-///
-/// Python uses `get_factory(key)` + dynamic import.  In Rust `build_sensor_group`
-/// in `src/hardware/sensors/factory/mod.rs` provides the equivalent static dispatch.
+//! `SensorOperation` — concrete `OutputOperation` that polls sensor groups.
+//!
+//! Mirrors `robot/parallel/sensor_operation.py`.
+//!
+//! # Design
+//!
+//! - Holds `sensor_groups: HashMap<String, Vec<Box<dyn Sensor>>>` built at
+//!   construction time from `config.sensors()` via `build_sensor_group`.
+//! - `run_loop` iterates every sensor, collects readings into a `SensorReadings`
+//!   struct, writes to context, and always returns `true` (runs indefinitely).
+//! - Context is an `Arc<Context<SensorReadings>>` so callers can read snapshots.
+//!
+//! # Python mapping
+//!
+//! Python uses `get_factory(key)` + dynamic import.  In Rust `build_sensor_group`
+//! in `src/hardware/sensors/factory/mod.rs` provides the equivalent static dispatch.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -156,7 +156,7 @@ mod tests {
     }
 
     /// Mirrors `test_sensor_operation_reads_and_stores`:
-    /// after one `run_loop()`, context holds a SensorReadings with the fake
+    /// after one `run_loop()`, context holds a `SensorReadings` with the fake
     /// sensor's value under its group + sensor name.
     #[test]
     fn test_sensor_operation_reads_and_stores() {
@@ -180,7 +180,7 @@ mod tests {
         );
     }
 
-    /// Sensor is polled on each run_loop call (read_count increments).
+    /// Sensor is polled on each `run_loop` call (`read_count` increments).
     #[test]
     fn test_sensor_operation_polls_every_iteration() {
         use std::sync::Arc as StdArc;

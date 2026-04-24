@@ -1,6 +1,6 @@
-/// Thread-safe snapshot describing the currently executing instruction.
-///
-/// Mirrors `robot/motion/drivers/driver_state.py`.
+//! Thread-safe snapshot describing the currently executing instruction.
+//!
+//! Mirrors `robot/motion/drivers/driver_state.py`.
 
 use serde_json::json;
 

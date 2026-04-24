@@ -1,22 +1,22 @@
-/// ControllerOperation — concrete OutputOperation that polls a Controller.
-///
-/// Mirrors `robot/parallel/controller_operation.py`.
-///
-/// # Design
-///
-/// - Owns a `Controller` value (not shared — only the operation thread uses it).
-/// - Owns a `ControllerProcessor` that normalises raw axis values to −100..100.
-/// - Owns an `Arc<Context<ControllerSignal>>` so callers can read the latest
-///   signal without owning the operation.
-/// - `run_loop` calls `controller.update()`, checks the b_button stop-signal,
-///   pipes through the processor, writes to context, and returns `false` when
-///   b_button is pressed.
-///
-/// # Error handling
-///
-/// Controller errors (gamepad unplugged, etc.) cause `run_loop` to return `false`,
-/// stopping the operation cleanly.  The `OperationRunner` will then transition
-/// the thread to `Stopped` (or `Error` if a panic occurs).
+//! `ControllerOperation` — concrete `OutputOperation` that polls a `Controller`.
+//!
+//! Mirrors `robot/parallel/controller_operation.py`.
+//!
+//! # Design
+//!
+//! - Owns a `Controller` value (not shared — only the operation thread uses it).
+//! - Owns a `ControllerProcessor` that normalises raw axis values to −100..100.
+//! - Owns an `Arc<Context<ControllerSignal>>` so callers can read the latest
+//!   signal without owning the operation.
+//! - `run_loop` calls `controller.update()`, checks the `b_button` stop-signal,
+//!   pipes through the processor, writes to context, and returns `false` when
+//!   `b_button` is pressed.
+//!
+//! # Error handling
+//!
+//! Controller errors (gamepad unplugged, etc.) cause `run_loop` to return `false`,
+//! stopping the operation cleanly.  The `OperationRunner` will then transition
+//! the thread to `Stopped` (or `Error` if a panic occurs).
 
 use std::sync::Arc;
 
@@ -57,7 +57,7 @@ impl ControllerOperation {
     /// Run one poll iteration.
     ///
     /// Returns `(continue_running, signal)`.  `continue_running` is `false`
-    /// when the b_button stop signal is received.
+    /// when the `b_button` stop signal is received.
     fn poll(&mut self) -> (bool, Option<ControllerSignal>) {
         match self.controller.update() {
             Ok(signal) => {
@@ -162,8 +162,8 @@ mod tests {
     }
 
     /// Mirrors `test_controller_operation_loop_respects_btn_east_stop`:
-    /// the operation returns `true` for the first two iterations (b_button=0),
-    /// then `false` on the third (b_button≠0).
+    /// the operation returns `true` for the first two iterations (`b_button=0`),
+    /// then `false` on the third (`b_button`≠0).
     ///
     /// We push one event per poll call because `FakeGamepad::read()` drains all
     /// events at once — we feed them one batch at a time.

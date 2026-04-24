@@ -1,6 +1,6 @@
-/// Motor control implementations and shared interfaces.
-///
-/// Mirrors `robot/motion/motor/__init__.py`.
+//! Motor control implementations and shared interfaces.
+//!
+//! Mirrors `robot/motion/motor/__init__.py`.
 
 mod motor_protocol;
 mod base_motor;

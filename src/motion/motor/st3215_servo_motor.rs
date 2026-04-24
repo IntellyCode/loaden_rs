@@ -1,9 +1,9 @@
-/// Deprecated ST3215 UART servo motor controller.
-///
-/// DEPRECATED — retained for legacy compatibility and test coverage.
-/// Ported faithfully from `robot/motion/motor/st3215_servo_motor.py`.
-///
-/// The lifecycle guard is duplicated inline per the orchestrator's preference.
+//! Deprecated ST3215 UART servo motor controller.
+//!
+//! DEPRECATED — retained for legacy compatibility and test coverage.
+//! Ported faithfully from `robot/motion/motor/st3215_servo_motor.py`.
+//!
+//! The lifecycle guard is duplicated inline per the orchestrator's preference.
 
 use std::sync::Arc;
 

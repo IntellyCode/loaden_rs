@@ -11,7 +11,7 @@
 /// (verified by orchestrator — the test errors on the optimisations branch).
 /// That monkeypatch has therefore been dropped entirely; the Rust test only
 /// checks the core assertion: `read()` returns a 3-element JSON array of
-/// floats (matching the FakeBno055 Euler stub of `[0.0, 0.0, 0.0]`).
+/// floats (matching the `FakeBno055` Euler stub of `[0.0, 0.0, 0.0]`).
 use std::sync::Arc;
 
 use serde_json::{json, Value};

@@ -1,38 +1,38 @@
-/// ManualRobot — controller-driven teleoperation runtime.
-///
-/// Mirrors `robot/runtime/manual.py`.
-///
-/// # Design
-///
-/// `ManualRobot` owns all operations and their runners directly rather than
-/// delegating lifecycle management to a Python-style abstract `BaseRobot`.
-/// See `base_robot.rs` for the `BaseRobot` coordinator that it uses under the
-/// hood to start/stop runners in the correct order.
-///
-/// # Threading
-///
-/// Two background threads are started when `run()` is called via `OperationRunner`:
-///   0 — `ControllerOperation` (polls gamepad, publishes `ControllerSignal`)
-///   1 — `BaseDriverOperation`  (drains instruction queue, drives motors)
-///
-/// The main thread runs the control loop: read snapshot → plan → execute.
-///
-/// # Hardware availability
-///
-/// `ControllerOperation::run_loop` blocks on `controller.update()`, which
-/// calls `FakeGamepad::read()`.  Without a real gamepad the thread blocks
-/// waiting for injected events.  The `run()` loop will therefore hang until a
-/// gamepad event is received.  This is expected and documented behaviour for
-/// the binary entry point.
-///
-/// # Shared instruction queue
-///
-/// The `Executor` needs an `Arc<BaseDriverOperation>` in the `Capabilities` map
-/// so it can call `put()`.  The `OperationRunner` needs to own a
-/// `BaseDriverOperation` value so the worker thread can call `run_loop()`.
-/// Both sides share the same `Arc<InstructionQueue>` (and the same
-/// `Arc<Mutex<driver>>`), so every `put()` from the executor is visible to
-/// the runner's `run_loop`.  See `BaseDriverOperation::new_with_shared_state`.
+//! `ManualRobot` — controller-driven teleoperation runtime.
+//!
+//! Mirrors `robot/runtime/manual.py`.
+//!
+//! # Design
+//!
+//! `ManualRobot` owns all operations and their runners directly rather than
+//! delegating lifecycle management to a Python-style abstract `BaseRobot`.
+//! See `base_robot.rs` for the `BaseRobot` coordinator that it uses under the
+//! hood to start/stop runners in the correct order.
+//!
+//! # Threading
+//!
+//! Two background threads are started when `run()` is called via `OperationRunner`:
+//!   0 — `ControllerOperation` (polls gamepad, publishes `ControllerSignal`)
+//!   1 — `BaseDriverOperation`  (drains instruction queue, drives motors)
+//!
+//! The main thread runs the control loop: read snapshot → plan → execute.
+//!
+//! # Hardware availability
+//!
+//! `ControllerOperation::run_loop` blocks on `controller.update()`, which
+//! calls `FakeGamepad::read()`.  Without a real gamepad the thread blocks
+//! waiting for injected events.  The `run()` loop will therefore hang until a
+//! gamepad event is received.  This is expected and documented behaviour for
+//! the binary entry point.
+//!
+//! # Shared instruction queue
+//!
+//! The `Executor` needs an `Arc<BaseDriverOperation>` in the `Capabilities` map
+//! so it can call `put()`.  The `OperationRunner` needs to own a
+//! `BaseDriverOperation` value so the worker thread can call `run_loop()`.
+//! Both sides share the same `Arc<InstructionQueue>` (and the same
+//! `Arc<Mutex<driver>>`), so every `put()` from the executor is visible to
+//! the runner's `run_loop`.  See `BaseDriverOperation::new_with_shared_state`.
 
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -46,25 +46,25 @@ use crate::input::{Controller, ControllerSignal};
 use crate::instructions::{BaseDriverActions, InstructionQueue};
 use crate::motion::drivers::BaseDriver;
 use crate::parallel::{
-    base_driver_operation::BaseDriverOperation,
-    controller_operation::ControllerOperation,
+    BaseDriverOperation,
+    ControllerOperation,
     OperationRunner,
     Context,
     EmptyContextError,
+    Capabilities,
 };
 use crate::planning::ManualPlanner;
 use crate::processing::ControllerProcessor;
 use crate::runtime::executor::Executor;
-use crate::parallel::capabilities::Capabilities;
 
 /// Wires controller and driver operations for manual teleoperation.
 pub struct ManualRobot {
     config: Arc<Config>,
-    /// Shared context handle — accessible after the controller_op is moved into its runner.
+    /// Shared context handle — accessible after the `controller_op` is moved into its runner.
     context: Arc<Context<ControllerSignal>>,
-    /// Holds the ControllerOperation until `run()` moves it into the runner.
+    /// Holds the `ControllerOperation` until `run()` moves it into the runner.
     controller_op: Option<ControllerOperation>,
-    /// Holds the runner-side BaseDriverOperation until `run()` moves it.
+    /// Holds the runner-side `BaseDriverOperation` until `run()` moves it.
     driver_op_for_runner: Option<BaseDriverOperation>,
     executor: Executor,
     planner: ManualPlanner,
@@ -77,7 +77,7 @@ impl ManualRobot {
     ///
     /// Operations are numbered to mirror the Python `__init__`:
     ///   - `ControllerOperation` → ID `"0"`
-    ///   - `BaseDriverOperation` → ID `"2"` (SensorOperation would be `"1"`)
+    ///   - `BaseDriverOperation` → ID `"2"` (`SensorOperation` would be `"1"`)
     pub fn new(config: Config) -> Self {
         let config = Arc::new(config);
 

@@ -11,16 +11,16 @@ use tracing_subscriber::prelude::*;
 /// Initialise the global tracing subscriber.
 ///
 /// # Parameters
-/// - `path`          — When `Some`, a daily-rotating log file is created inside that directory
-///                     (the directory is created if it does not exist).
-/// - `level`         — Minimum level for the stderr sink and the file sink.
-///                     Recognised values: TRACE, DEBUG, INFO, WARN / WARNING, ERROR.
-///                     Python-only levels are mapped: SUCCESS → INFO, CRITICAL → ERROR.
-/// - `mode`          — `Some("default")` or `None`: add a stderr sink.
-///                     `Some("tabular")`: **no-op** — TabularSink is not ported to Rust
-///                     (it was a debug-only rich terminal UI, not production-critical).
+/// - `path` — When `Some`, a daily-rotating log file is created inside that directory
+///   (the directory is created if it does not exist).
+/// - `level` — Minimum level for the stderr sink and the file sink.
+///   Recognised values: TRACE, DEBUG, INFO, WARN / WARNING, ERROR.
+///   Python-only levels are mapped: SUCCESS → INFO, CRITICAL → ERROR.
+/// - `mode` — `Some("default")` or `None`: add a stderr sink.
+///   `Some("tabular")`: **no-op** — `TabularSink` is not ported to Rust
+///   (it was a debug-only rich terminal UI, not production-critical).
 /// - `module_levels` — Optional per-module overrides, e.g. `{"my_module": "DEBUG"}`.
-///                     Applied as `EnvFilter` directives.
+///   Applied as `EnvFilter` directives.
 ///
 /// # Note on Python level mapping
 /// - `SUCCESS`  (loguru custom) → `INFO`

@@ -1,22 +1,22 @@
-/// BaseRobot — thin coordinator for a collection of `OperationRunner`s.
-///
-/// Mirrors `robot/runtime/base_robot.py` in spirit.
-///
-/// # Design decision
-///
-/// Python's `BaseRobot` is an abstract class that accepts a heterogeneous
-/// `List[Operation]` and sorts them by ID to start/stop in order.  In Rust,
-/// the concrete operation types (`ControllerOperation`, `BaseDriverOperation`)
-/// do not share a common trait that also exposes an `id` field, so a fully
-/// generic polymorphic list is not straightforward.
-///
-/// Rather than force all operations behind a single trait-object, `BaseRobot`
-/// is a plain struct that coordinates a `Vec<OperationRunner>` — each runner
-/// already owns its thread handle and knows how to start/stop.
-///
-/// The concrete robots (e.g. `ManualRobot`) own their typed operations *and*
-/// a `BaseRobot` for lifecycle orchestration.  They add runners in the desired
-/// start/stop order at construction time.
+//! `BaseRobot` — thin coordinator for a collection of `OperationRunner`s.
+//!
+//! Mirrors `robot/runtime/base_robot.py` in spirit.
+//!
+//! # Design decision
+//!
+//! Python's `BaseRobot` is an abstract class that accepts a heterogeneous
+//! `List[Operation]` and sorts them by ID to start/stop in order.  In Rust,
+//! the concrete operation types (`ControllerOperation`, `BaseDriverOperation`)
+//! do not share a common trait that also exposes an `id` field, so a fully
+//! generic polymorphic list is not straightforward.
+//!
+//! Rather than force all operations behind a single trait-object, `BaseRobot`
+//! is a plain struct that coordinates a `Vec<OperationRunner>` — each runner
+//! already owns its thread handle and knows how to start/stop.
+//!
+//! The concrete robots (e.g. `ManualRobot`) own their typed operations *and*
+//! a `BaseRobot` for lifecycle orchestration.  They add runners in the desired
+//! start/stop order at construction time.
 
 use std::time::Duration;
 

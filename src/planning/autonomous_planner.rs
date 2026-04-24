@@ -1,12 +1,12 @@
-/// AutonomousPlanner — maps vision tracking snapshots to base-driver motion intents.
-///
-/// Mirrors `robot/planning/autonomous_planner.py`.
-///
-/// # Design notes
-///
-/// Like `ManualPlanner`, the planner does not hold a `Config` reference after
-/// construction.  The caller extracts the relevant sub-schemas from `Config`
-/// and passes them directly, keeping tests simple.
+//! `AutonomousPlanner` — maps vision tracking snapshots to base-driver motion intents.
+//!
+//! Mirrors `robot/planning/autonomous_planner.py`.
+//!
+//! # Design notes
+//!
+//! Like `ManualPlanner`, the planner does not hold a `Config` reference after
+//! construction.  The caller extracts the relevant sub-schemas from `Config`
+//! and passes them directly, keeping tests simple.
 
 use tracing::debug;
 
@@ -166,7 +166,7 @@ mod tests {
         )
     }
 
-    /// Mirrors intent: `step(None)` → Intent with one Stop for base_op_id.
+    /// Mirrors intent: `step(None)` → Intent with one `Stop` for `base_op_id`.
     #[test]
     fn test_empty_snapshot_emits_stop() {
         let mut planner = make_planner();
@@ -194,9 +194,9 @@ mod tests {
         assert!(intent.is_empty(), "expected empty intent for zero depth");
     }
 
-    /// Snapshot with non-zero z → SetSpeeds is emitted with correct fl/fr pattern.
+    /// Snapshot with non-zero z → `SetSpeeds` is emitted with correct fl/fr pattern.
     ///
-    /// With z_human > min_distance (0.3) and zero lateral offset, heading_angle≈0
+    /// With `z_human` > `min_distance` (0.3) and zero lateral offset, `heading_angle`≈0
     /// so angular≈0, speed > 0, and fl == fr == bl == br == speed.
     #[test]
     fn test_valid_snapshot_emits_set_speeds() {
