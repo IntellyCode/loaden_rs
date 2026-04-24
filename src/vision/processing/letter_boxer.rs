@@ -1,3 +1,15 @@
+//! # Cast safety
+//! All casts in this module are safe by domain invariants:
+//! - Input and target dimensions come from hardware camera config (≤ 4K),
+//!   so u32→f32 is lossless and f32→u32 (after clamp) is sign/truncation-safe.
+//! - `scale` is in (0, 1] and always positive; `new_w`/`new_h` are bounded by
+//!   the target dimensions, so no overflow is possible.
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+)]
+
 use image::{ImageBuffer, Rgb, RgbImage, imageops};
 use ndarray::Array2;
 

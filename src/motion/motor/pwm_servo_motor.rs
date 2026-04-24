@@ -233,6 +233,7 @@ mod tests {
     use super::*;
     use crate::config::{BusSchema, MotorSchema, RobotConfigSchema, ServoSchema};
 
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // test values are bounded constants; duty_pct ∈ [0,100]; result fits in u16
     fn duty_cycle_for_angle(
         angle: f64,
         frequency: u32,

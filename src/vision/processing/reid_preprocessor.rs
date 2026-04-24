@@ -1,3 +1,14 @@
+//! # Cast safety
+//! Casts in this module are safe by domain invariants:
+//! - Bounding-box coordinates come from the YOLO pipeline and are bounded by
+//!   frame dimensions (≤ 4K), so f32→u32 and u32→usize conversions are safe.
+//! - `TARGET_HEIGHT` (256) and `TARGET_WIDTH` (128) are compile-time constants
+//!   that trivially fit in any integer type.
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+)]
+
 use image::{RgbImage, imageops};
 use ndarray::{Array4, Array2};
 

@@ -10,6 +10,7 @@ impl PointProjector {
         Self { intrinsics }
     }
 
+    #[allow(clippy::cast_possible_truncation)] // CameraPoint coords are pixel positions in a ≤4K frame; f64→f32 truncation is within sub-pixel precision
     pub fn deproject(&self, point: CameraPoint) -> WorldPoint {
         let [x, y, z] = deproject_pixel_to_point(
             &self.intrinsics,

@@ -61,6 +61,7 @@ struct PcaDriver {
 
 impl PcaDriver {
     /// Convert a duty-cycle percentage (0–100) to the 16-bit PCA9685 value.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // pct is clamped to [0,100] by callers; result is in [0, 65535], fits in u16
     fn pct_to_u16(pct: f64) -> u16 {
         (pct * 65535.0 / 100.0) as u16
     }

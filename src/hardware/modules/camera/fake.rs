@@ -58,6 +58,8 @@ impl Camera for FakeCamera {
         self.fps = fps;
 
         // Build fake intrinsics mirroring Python's _FakeIntrinsics.
+        // width and height are camera frame dimensions (≤ 4K), so u32→f32 is exact.
+        #[allow(clippy::cast_precision_loss)] // camera dimensions ≤ 4K; u32→f32 is exact for all realistic values
         let intrinsics = Intrinsics {
             width,
             height,

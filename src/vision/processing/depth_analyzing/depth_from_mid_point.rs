@@ -1,3 +1,14 @@
+//! # Cast safety
+//! Casts in this module are safe by domain invariants:
+//! - `i32::midpoint` returns a value in [fp1, fp2], which are pixel indices in
+//!   a bounded camera frame (≤ 4K); the result is non-negative, so i32→usize
+//!   is sign-safe.
+//! - usize→f64 for pixel coordinates: frame dimensions ≤ 4K, well within 2^53.
+#![allow(
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+)]
+
 use ndarray::Array2;
 
 use crate::core::{CameraPoint, FramePoint};

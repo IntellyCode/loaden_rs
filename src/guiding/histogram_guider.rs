@@ -1,3 +1,18 @@
+//! # Cast safety
+//! All casts in this module are safe by domain invariants:
+//! - `intrinsics.height` and `intrinsics.width` are camera frame dimensions,
+//!   always ≤ 1080p, so u32→f32, u32→usize, and f32→usize (after clamping)
+//!   are all lossless.
+//! - `depth_bin_boundaries` values are derived from pixel-column indices clamped
+//!   to `[0, intrinsics.width]`, so the i32→usize cast is sign-safe.
+//! - Test helper casts involve small hard-coded constants.
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+)]
+
 use ndarray::{Array1, s};
 
 use crate::core::{GuidePoint, MovingEntity};

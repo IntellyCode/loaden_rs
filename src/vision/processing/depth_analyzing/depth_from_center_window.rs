@@ -1,3 +1,17 @@
+//! # Cast safety
+//! Casts in this module are safe by domain invariants:
+//! - `FramePoint` coordinates are pixel indices in a bounded camera frame (≤ 4K),
+//!   so i32→usize conversions are non-negative by construction.
+//! - `window_width` and `window_height` are computed from a `max(1)` guard and
+//!   clamped back to the bounding box, so they are positive and bounded.
+//! - `valid.len()` fits in f64 (at most millions of pixels, well within 2^53).
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+)]
+
 use ndarray::Array2;
 
 use crate::core::{CameraPoint, FramePoint};
