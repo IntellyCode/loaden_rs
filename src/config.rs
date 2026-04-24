@@ -84,9 +84,7 @@ pub struct BusSchema {
 impl BusSchema {
     fn validate(&self) -> Result<(), ConfigError> {
         if self.dc_pwm_frequency == 0 {
-            return Err(validation_err(
-                "dc_pwm_frequency must be > 0",
-            ));
+            return Err(validation_err("dc_pwm_frequency must be > 0"));
         }
         if self.dc_pwm_source != "gpio" && self.dc_pwm_source != "pca" {
             return Err(validation_err(format!(
@@ -102,8 +100,7 @@ impl BusSchema {
         if let Some(src) = &self.servo_pwm_source {
             if src != "gpio" && src != "pca" {
                 return Err(validation_err(format!(
-                    "servo_pwm_source must be 'gpio' or 'pca', got '{}'",
-                    src
+                    "servo_pwm_source must be 'gpio' or 'pca', got '{src}'"
                 )));
             }
         }
@@ -260,20 +257,18 @@ impl<'de> Deserialize<'de> for ControllerEntrySchema {
         let inverted_val = raw
             .get("inverted")
             .ok_or_else(|| serde::de::Error::custom("missing field `inverted`"))?;
-        let inverted = match inverted_val {
-            Value::Bool(b) => *b,
-            _ => {
-                return Err(serde::de::Error::custom(
-                    "field `inverted` must be a boolean (strict bool)",
-                ))
-            }
+        let Value::Bool(inverted) = inverted_val else {
+            return Err(serde::de::Error::custom(
+                "field `inverted` must be a boolean (strict bool)",
+            ));
         };
+        let inverted = *inverted;
 
         let min = raw
             .get("min")
             .map(|v| {
                 v.as_i64()
-                    .map(|n| n as i32)
+                    .and_then(|n| i32::try_from(n).ok())
                     .ok_or_else(|| serde::de::Error::custom("field `min` must be an integer"))
             })
             .transpose()?;
@@ -281,7 +276,7 @@ impl<'de> Deserialize<'de> for ControllerEntrySchema {
             .get("max")
             .map(|v| {
                 v.as_i64()
-                    .map(|n| n as i32)
+                    .and_then(|n| i32::try_from(n).ok())
                     .ok_or_else(|| serde::de::Error::custom("field `max` must be an integer"))
             })
             .transpose()?;
@@ -289,7 +284,7 @@ impl<'de> Deserialize<'de> for ControllerEntrySchema {
             .get("default")
             .map(|v| {
                 v.as_i64()
-                    .map(|n| n as i32)
+                    .and_then(|n| i32::try_from(n).ok())
                     .ok_or_else(|| serde::de::Error::custom("field `default` must be an integer"))
             })
             .transpose()?;
@@ -314,21 +309,18 @@ impl ControllerEntrySchema {
             return Err(validation_err("controller entry code must not be empty"));
         }
         // Range / default validation (pydantic model_validator mode="after")
-        match (self.min, self.max) {
-            (Some(lower), Some(upper)) => {
-                // Infer default if not provided
-                if self.default.is_none() {
-                    self.default = Some((lower + upper) / 2);
-                }
-                let d = self.default.unwrap();
-                if lower >= upper || d == lower || d == upper {
-                    return Err(validation_err(format!(
-                        "invalid range/default for controller entry '{}'",
-                        self.name
-                    )));
-                }
+        if let (Some(lower), Some(upper)) = (self.min, self.max) {
+            // Infer default if not provided
+            if self.default.is_none() {
+                self.default = Some(i32::midpoint(lower, upper));
             }
-            _ => {} // no range → no constraints
+            let d = self.default.unwrap();
+            if lower >= upper || d == lower || d == upper {
+                return Err(validation_err(format!(
+                    "invalid range/default for controller entry '{}'",
+                    self.name
+                )));
+            }
         }
         Ok(())
     }
@@ -591,6 +583,10 @@ pub struct RobotConfigSchema {
 
 impl RobotConfigSchema {
     /// Deserialize from a `serde_json::Value` and run all validators.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConfigError::Validation`] if any field fails validation.
     pub fn from_json_value(v: Value) -> Result<Self, ConfigError> {
         let raw: RobotConfigRaw = serde_json::from_value(v).map_err(|e| {
             // Improve message legibility: surface "missing field" directly
@@ -643,8 +639,7 @@ impl RobotConfigSchema {
                         }
                         _ => {
                             return Err(validation_err(format!(
-                                "sensor '{}' value must be a boolean (strict bool), got {:?}",
-                                k, v
+                                "sensor '{k}' value must be a boolean (strict bool), got {v:?}"
                             )));
                         }
                     }
@@ -683,9 +678,7 @@ impl RobotConfigSchema {
         for key in sensors.keys() {
             if !available.contains(key.as_str()) {
                 return Err(validation_err(format!(
-                    "sensor '{}' is not a known sensor key; must be one of {:?}",
-                    key,
-                    available
+                    "sensor '{key}' is not a known sensor key; must be one of {available:?}"
                 )));
             }
         }
@@ -730,13 +723,17 @@ impl Config {
     /// `(self.path.parent.parent / Path(log_path)).resolve()`) and created.
     ///
     /// The resolved logging path is stored back into `data.logging.path`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConfigError`] if the file cannot be read, parsed, or validated.
     pub fn new(path: &Path) -> Result<Self, ConfigError> {
         let json_str = std::fs::read_to_string(path)?;
         let raw_value: Value = serde_json::from_str(&json_str)?;
         let mut data = RobotConfigSchema::from_json_value(raw_value)?;
 
         // Resolve & create logging directory if logging.path is set.
-        if let Some(log_path_str) = &data.logging.path.clone() {
+        if let Some(log_path_str) = data.logging.path.clone() {
             // Equivalent to: (self.path.parent.parent / Path(log_path)).resolve()
             let config_dir = path.parent().ok_or_else(|| {
                 validation_err("cannot determine parent directory of config path")
@@ -744,7 +741,7 @@ impl Config {
             let base_dir = config_dir.parent().ok_or_else(|| {
                 validation_err("cannot determine grandparent directory of config path")
             })?;
-            let log_dir = base_dir.join(log_path_str);
+            let log_dir = base_dir.join(&log_path_str);
             std::fs::create_dir_all(&log_dir)?;
             // canonicalize() mirrors Python's Path.resolve()
             let canonical = log_dir.canonicalize()?;
@@ -764,6 +761,7 @@ impl Config {
     /// used in unit tests.  Only available in `#[cfg(test)]` contexts to
     /// prevent accidental use in production code.
     #[cfg(test)]
+    #[must_use]
     pub fn from_schema(data: RobotConfigSchema) -> Self {
         Config {
             path: std::path::PathBuf::from("<test>"),
@@ -775,50 +773,62 @@ impl Config {
     // Typed accessors (preferred over generic Index)
     // -----------------------------------------------------------------------
 
+    #[must_use]
     pub fn motors(&self) -> &[MotorSchema] {
         &self.data.motors
     }
 
+    #[must_use]
     pub fn servos(&self) -> &[ServoSchema] {
         &self.data.servos
     }
 
+    #[must_use]
     pub fn busses(&self) -> &BusSchema {
         &self.data.busses
     }
 
+    #[must_use]
     pub fn logging(&self) -> &LoggingSchema {
         &self.data.logging
     }
 
+    #[must_use]
     pub fn controller(&self) -> &[ControllerEntrySchema] {
         &self.data.controller
     }
 
+    #[must_use]
     pub fn sleep_time(&self) -> f64 {
         self.data.sleep_time
     }
 
+    #[must_use]
     pub fn sensors(&self) -> &HashMap<String, bool> {
         &self.data.sensors
     }
 
+    #[must_use]
     pub fn vision(&self) -> Option<&VisionSchema> {
         self.data.vision.as_ref()
     }
 
+    #[must_use]
     pub fn autonomous_planner(&self) -> Option<&AutonomousPlannerSchema> {
         self.data.autonomous_planner.as_ref()
     }
 
+    #[must_use]
     pub fn autonomous_parameters(&self) -> Option<&AutonomousPlannerSchema> {
         self.data.autonomous_parameters.as_ref()
     }
 
+    #[must_use]
     pub fn motion_controller(&self) -> Option<&MotionControllerSchema> {
         self.data.motion_controller.as_ref()
     }
 
+    #[must_use]
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -833,6 +843,7 @@ impl Config {
     /// `"logging"`, `"controller"`, `"sleep_time"`, `"sensors"`,
     /// `"vision"`, `"autonomous_planner"`, `"autonomous_parameters"`,
     /// `"motion_controller"`.
+    #[must_use]
     pub fn get_value(&self, key: &str) -> Option<Value> {
         match key {
             "motors" => serde_json::to_value(&self.data.motors).ok(),
@@ -851,6 +862,7 @@ impl Config {
     }
 
     /// Find a controller entry by name.  Mirrors `get_controller_input`.
+    #[must_use]
     pub fn get_controller_input(&self, name: &str) -> Option<&ControllerEntrySchema> {
         self.data.controller.iter().find(|c| c.name == name)
     }
@@ -947,8 +959,7 @@ mod tests {
         let err_str = format!("{:?}", result.unwrap_err()).to_lowercase();
         assert!(
             err_str.contains("missing"),
-            "error should contain 'missing', got: {}",
-            err_str
+            "error should contain 'missing', got: {err_str}"
         );
     }
 
@@ -974,8 +985,7 @@ mod tests {
         let err_str = format!("{:?}", result.unwrap_err()).to_lowercase();
         assert!(
             err_str.contains("duplicate"),
-            "error should contain 'duplicate', got: {}",
-            err_str
+            "error should contain 'duplicate', got: {err_str}"
         );
     }
 
@@ -994,8 +1004,7 @@ mod tests {
         let err_str = format!("{:?}", result.unwrap_err()).to_lowercase();
         assert!(
             err_str.contains("controller"),
-            "error should contain 'controller', got: {}",
-            err_str
+            "error should contain 'controller', got: {err_str}"
         );
     }
 
@@ -1020,8 +1029,7 @@ mod tests {
         let err_str = format!("{:?}", result.unwrap_err()).to_lowercase();
         assert!(
             err_str.contains("inverted"),
-            "error should contain 'inverted', got: {}",
-            err_str
+            "error should contain 'inverted', got: {err_str}"
         );
     }
 
@@ -1046,8 +1054,7 @@ mod tests {
         let err_str = format!("{:?}", result.unwrap_err()).to_lowercase();
         assert!(
             err_str.contains("inverted"),
-            "error should contain 'inverted', got: {}",
-            err_str
+            "error should contain 'inverted', got: {err_str}"
         );
     }
 
@@ -1103,8 +1110,7 @@ mod tests {
         let err_str = format!("{:?}", result.unwrap_err()).to_lowercase();
         assert!(
             err_str.contains("motors"),
-            "error should contain 'motors', got: {}",
-            err_str
+            "error should contain 'motors', got: {err_str}"
         );
     }
 
@@ -1128,8 +1134,7 @@ mod tests {
         let err_str = format!("{:?}", result.unwrap_err()).to_lowercase();
         assert!(
             err_str.contains("pwm_source"),
-            "error should contain 'pwm_source', got: {}",
-            err_str
+            "error should contain 'pwm_source', got: {err_str}"
         );
     }
 
@@ -1156,8 +1161,7 @@ mod tests {
         let err_str = format!("{:?}", result.unwrap_err()).to_lowercase();
         assert!(
             err_str.contains("invalid range"),
-            "error should contain 'invalid range', got: {}",
-            err_str
+            "error should contain 'invalid range', got: {err_str}"
         );
     }
 
@@ -1256,9 +1260,7 @@ mod tests {
             let result = Config::new(&config_path);
             assert!(
                 result.is_err(),
-                "should fail for pair ({}, {})",
-                min_key,
-                max_key
+                "should fail for pair ({min_key}, {max_key})"
             );
         }
     }
