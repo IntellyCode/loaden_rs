@@ -7,6 +7,7 @@ mod gpio;
 mod hailo;
 mod inputs;
 mod pca;
+mod pyrealsense;
 mod sim_flag;
 mod st3215;
 
@@ -22,5 +23,6 @@ pub use gpio::*;
 pub use hailo::*;
 pub use inputs::*;
 pub use pca::*;
+pub use pyrealsense::*;
 pub use sim_flag::*;
 pub use st3215::*;
