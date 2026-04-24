@@ -111,6 +111,12 @@ pub struct HailoInferenceModel {
     pub(super) closed: bool,
 }
 
+// SAFETY: The HailoRT runtime synchronizes internally; these opaque pointers
+// are owned by this struct and all access goes through &mut self, which
+// prevents data races. The VStream handles may be safely moved to another
+// thread that then becomes the exclusive owner.
+unsafe impl Send for HailoInferenceModel {}
+
 impl HailoInferenceModel {
     /// Open a Hailo 8 NPU model from `hef_path` and prepare it for inference.
     ///
@@ -334,7 +340,7 @@ fn build_input_vstream_params(
     let fmt = make_format(HAILO_FORMAT_TYPE_UINT8);
     let params = default_vstream_params(fmt, timeout_ms);
     let mut result = hailo_input_vstream_params_by_name_t {
-        name: [0i8; 128],
+        name: [0u8; 128],
         params,
     };
     // Copy the stream name from vstream_info into the params struct.
@@ -352,7 +358,7 @@ fn build_output_vstream_params(
     let fmt = make_format(HAILO_FORMAT_TYPE_FLOAT32);
     let params = default_vstream_params(fmt, timeout_ms);
     let mut result = hailo_output_vstream_params_by_name_t {
-        name: [0i8; 128],
+        name: [0u8; 128],
         params,
     };
     for (dst, &src) in result.name.iter_mut().zip(info.name.iter()) {

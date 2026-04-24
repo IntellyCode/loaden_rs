@@ -44,6 +44,7 @@ pwm-pca9685 = "1.0"
 ads1x1x = "0.3"
 bno055 = "0.4"
 hailort-sys = "0.1.1"
+nb = "1"
 
 [dev-dependencies]
 approx = "0.5"

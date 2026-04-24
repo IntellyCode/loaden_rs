@@ -62,6 +62,11 @@ pub struct BatchedHailoInferenceModel {
     single_output_shape: Vec<usize>,
 }
 
+// SAFETY: Same reasoning as HailoInferenceModel — the inner HailoInferenceModel
+// is Send, and all access to the raw vstream pointers inside it goes through
+// &mut self, which prevents data races.
+unsafe impl Send for BatchedHailoInferenceModel {}
+
 impl BatchedHailoInferenceModel {
     /// Load a Hailo 8 model from `hef_path` and pre-allocate `MAX_BINDINGS` buffer pairs.
     ///

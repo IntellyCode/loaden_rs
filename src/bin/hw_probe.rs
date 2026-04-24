@@ -25,8 +25,8 @@ fn main() {
     // PCA9685 @ 0x40
     // -------------------------------------------------------------------------
     probe_section("PCA9685 @ 0x40", || {
-        use loaden_rs::hardware::modules::RpiPca9685;
-        use loaden_rs::hardware::modules::Pca9685 as _;
+        use loaden_rs::hardware::RpiPca9685;
+        use loaden_rs::hardware::Pca9685 as _;
         RpiPca9685::new(1, 0x40)
             .map(|pca| format!("frequency={:.0}Hz", pca.frequency()))
             .map_err(|e| format!("{e}"))
@@ -36,8 +36,8 @@ fn main() {
     // ADS1115 @ 0x48
     // -------------------------------------------------------------------------
     probe_section("ADS1115 @ 0x48", || {
-        use loaden_rs::hardware::modules::Ads1115 as _;
-        use loaden_rs::hardware::modules::RpiAds1115;
+        use loaden_rs::hardware::Ads1115 as _;
+        use loaden_rs::hardware::RpiAds1115;
         RpiAds1115::new(1, 0x48)
             .map(|ads| {
                 let raw = ads.read(0);
@@ -50,8 +50,8 @@ fn main() {
     // BNO055 @ 0x29
     // -------------------------------------------------------------------------
     probe_section("BNO055 @ 0x29", || {
-        use loaden_rs::hardware::modules::Bno055 as _;
-        use loaden_rs::hardware::modules::RpiBno055;
+        use loaden_rs::hardware::Bno055 as _;
+        use loaden_rs::hardware::RpiBno055;
         RpiBno055::new(1, 0x29)
             .map(|imu| {
                 let cal = imu.calibration_status();
@@ -61,7 +61,7 @@ fn main() {
                     cal[0], cal[1], cal[2], cal[3], temp
                 )
             })
-            .map_err(|e| format!("{e}"))
+            .map_err(|e| format!("{e:?}"))
     });
 
     // -------------------------------------------------------------------------
@@ -93,10 +93,12 @@ fn main() {
         let first = &devices[0];
         let serial = first
             .info(realsense_rust::kind::Rs2CameraInfo::SerialNumber)
-            .unwrap_or("?");
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "?".to_string());
         let model = first
             .info(realsense_rust::kind::Rs2CameraInfo::Name)
-            .unwrap_or("?");
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "?".to_string());
         Ok(format!("count={count} first={model} serial={serial}"))
     });
 
@@ -104,7 +106,6 @@ fn main() {
     // Hailo (hailort)
     // -------------------------------------------------------------------------
     probe_section("Hailo (hailort)", || {
-        use std::ffi::CString;
         use hailort_sys::{
             enums::HAILO_SCHEDULING_ALGORITHM_ROUND_ROBIN,
             ffi::{hailo_create_vdevice, hailo_init_vdevice_params, hailo_release_vdevice},
