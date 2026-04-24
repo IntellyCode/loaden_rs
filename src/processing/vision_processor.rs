@@ -60,6 +60,7 @@ impl DataProcessor<(&NumpyFrame, &ndarray::Array2<f32>), HashMap<i32, HumanGuide
     /// extract depth, derive a guide point, and deproject both to world space.
     ///
     /// Returns a map from `person_id` to the combined world-space result.
+    #[allow(clippy::cast_possible_truncation)] // bbox coords and person_id from ByteTrack output are bounded pixel values / small IDs; f32→i32 is safe
     fn process(
         &self,
         payload: (&NumpyFrame, &ndarray::Array2<f32>),

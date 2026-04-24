@@ -225,6 +225,7 @@ impl KalmanFilter {
     }
 
     /// Convert internal state to a `BoundingBox`.
+    #[allow(clippy::cast_possible_truncation)] // Kalman state is f64 precision tradeoff; f64→f32 truncation is intentional
     pub fn to_bbox(&self) -> BoundingBox {
         let cx = self.mean[0] as f32;
         let cy = self.mean[1] as f32;
@@ -350,6 +351,7 @@ fn linear_assignment(
         (n_tracks, n_dets)
     };
 
+    #[allow(clippy::cast_possible_truncation)] // IoU distance ∈ [0,1] × SCALE = [0, 1_000_000], fits in i64
     let cost_fn = |(r, c): (usize, usize)| -> i64 {
         let (ti, di) = if transposed { (c, r) } else { (r, c) };
         let dist = iou_distance(&tracks[ti].last_box, &dets[di]);
@@ -577,6 +579,7 @@ impl ByteTrack {
 
         let n = confirmed.len();
         let mut out = Array2::<f32>::zeros((n, 7));
+        #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)] // track IDs are small sequential integers (< 2^24), fit exactly in f32
         for (i, t) in confirmed.iter().enumerate() {
             out[[i, 0]] = t.last_box.x1;
             out[[i, 1]] = t.last_box.y1;

@@ -83,6 +83,7 @@ impl InferenceModel for OnnxInferenceModel {
         let (shape_ref, data_slice) = output_value.try_extract_tensor::<f32>()?;
 
         // Reconstruct an ndarray from the raw shape and data slice.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // ONNX shape dimensions are non-negative and bounded by memory available
         let out_shape: Vec<usize> = shape_ref.iter().map(|&d| d as usize).collect();
         let out_array = Array::from_shape_vec(IxDyn(&out_shape), data_slice.to_vec())
             .map_err(|e| InferenceError::InvalidShape(e.to_string()))?;

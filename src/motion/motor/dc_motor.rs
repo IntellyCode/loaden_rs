@@ -317,6 +317,7 @@ mod tests {
     use crate::config::{BusSchema, MotorSchema, RobotConfigSchema};
     use crate::hardware::FakeGpio;
 
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // test values are bounded constants (0–100); result fits in u16
     fn pca_duty(percent: f64) -> u16 {
         (percent * 65535.0 / 100.0) as u16
     }

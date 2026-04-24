@@ -76,6 +76,7 @@ impl IdentityGallery {
                 (n_rows, n_cols) // persons × detections
             };
 
+            #[allow(clippy::cast_possible_truncation)] // sim ∈ [-1,1] × SCALE = [-1_000_000, 1_000_000]; fits in i64
             let cost_fn = |(r, c): (usize, usize)| -> i64 {
                 let (person, det) = if transposed { (c, r) } else { (r, c) };
                 let sim = similarity[(person, det)];

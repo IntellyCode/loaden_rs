@@ -1,3 +1,16 @@
+//! # Cast safety
+//! Casts in this module are safe by domain invariants:
+//! - Camera frame dimensions come from hardware config (≤ 4K), so usize→u32 is lossless.
+//! - Track IDs and person IDs are small positive integers; f32↔i64↔usize casts are safe.
+//! - Config fields (`cid`, `min_conf`, percentages) are small f64 values cast to f32/usize.
+//! - Construction-site test values are bounded constants.
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+)]
+
 /// Real `VisionOperation` — camera → letterbox → YOLO inference → `ByteTrack` → `ReID` → depth.
 ///
 /// Mirrors `robot/parallel/vision_operation.py`.

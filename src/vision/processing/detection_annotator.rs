@@ -1,3 +1,14 @@
+//! # Cast safety
+//! Casts in this module are safe by domain invariants:
+//! - Track coordinates (`[y1, x1, y2, x2]`) are pixel positions in a bounded
+//!   camera frame (≤ 4K), so f32→i32 and (i32).max(1) as u32 are safe.
+//! - `thickness` is a small u32 config value; t as i32 and 2*t as u32 are safe.
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+)]
+
 use image::{Rgb, RgbImage};
 use imageproc::drawing::draw_hollow_rect_mut;
 use imageproc::rect::Rect;

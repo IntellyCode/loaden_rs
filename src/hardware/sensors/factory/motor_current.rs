@@ -36,6 +36,7 @@ pub fn build_motor_current(
         .iter()
         .enumerate()
         .map(|(channel, motor)| {
+            #[allow(clippy::cast_possible_truncation)] // channel ≤ 3 (MAX_MOTOR_CURRENT_CHANNELS=4); always fits in u8
             HallCurrentSensor::new(
                 Arc::clone(&ctx),
                 motor.name.clone(),

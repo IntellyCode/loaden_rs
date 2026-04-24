@@ -1,3 +1,17 @@
+//! # Cast safety
+//! Casts in this module are safe by domain invariants:
+//! - `FramePoint` coordinates are pixel indices into a bounded camera frame
+//!   (≤ 4K), so i32→usize is non-negative by construction (caller ensures
+//!   fp1.x ≤ fp2.x and fp1.y ≤ fp2.y).
+//! - Percentile indices are computed as `count * fraction` where fraction ∈ [0,1],
+//!   so f64→usize truncation is both sign-safe and bounded by `count`.
+//! - `band.len()` fits in f64 (at most millions of pixels, well within 2^53).
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+)]
+
 use ndarray::Array2;
 
 use crate::core::{CameraPoint, FramePoint};

@@ -295,6 +295,7 @@ mod tests {
     /// Number of steps to ramp from 0 to 100 at `SPEED_STEP` per call.
     ///
     /// Mirrors Python's `STEPS = math.ceil(100 / BaseDriver.SPEED_STEP)`.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // test values are bounded constants; ceil() is non-negative and small
     fn steps() -> usize {
         (100.0_f64 / SPEED_STEP).ceil() as usize
     }

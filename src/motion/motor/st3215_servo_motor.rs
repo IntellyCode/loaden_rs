@@ -120,6 +120,7 @@ impl St3215ServoMotor {
         angle.max(self.min_angle).min(self.max_angle)
     }
 
+    #[allow(clippy::cast_possible_truncation)] // clamped is in [min_tick, max_tick] after .round(); servo tick range fits in i32
     fn angle_to_pos(&self, angle: f64) -> i32 {
         let tick = (angle - self.min_angle) * f64::from(self.max_tick - self.min_tick)
             / (self.max_angle - self.min_angle)
@@ -195,6 +196,7 @@ mod tests {
     use super::*;
     use crate::config::{BusSchema, MotorSchema, RobotConfigSchema, ServoSchema};
 
+    #[allow(clippy::cast_possible_truncation)] // test values are bounded constants; servo tick range fits in i32
     fn tick_for_angle(
         angle: f64,
         min_angle: f64,
