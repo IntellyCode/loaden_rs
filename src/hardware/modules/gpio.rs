@@ -34,6 +34,11 @@ pub trait Gpio: Send + Sync {
     fn setwarnings(&self, value: bool);
     fn setup(&self, pin: u32, mode: &str);
     fn output(&self, pin: u32, value: u8);
+    /// Create a new PWM channel on `pin` at `frequency` Hz.
+    ///
+    /// For `FakeGpio`, the returned object is also tracked in an internal list
+    /// so that tests can call [`FakeGpio::pwms_snapshot`] to inspect all
+    /// created channels.
     fn pwm(&self, pin: u32, frequency: f64) -> Box<dyn Pwm>;
     fn cleanup(&self, pins: &[u32]);
 }
@@ -58,7 +63,7 @@ pub struct FakePwm {
 }
 
 impl FakePwm {
-    fn new(pin: u32, frequency: f64) -> Self {
+    pub fn new(pin: u32, frequency: f64) -> Self {
         Self {
             pin,
             frequency,
@@ -103,6 +108,17 @@ impl Pwm for FakePwm {
 // Sim impl — FakeGpio
 // ---------------------------------------------------------------------------
 
+/// Snapshot of a single tracked `FakePwm` channel — returned by
+/// [`FakeGpio::pwms_snapshot`] for test assertions.
+#[derive(Debug, Clone)]
+pub struct FakePwmSnapshot {
+    pub pin: u32,
+    pub frequency: f64,
+    pub duty_cycle: f64,
+    pub started: bool,
+    pub stopped: bool,
+}
+
 #[derive(Debug, Default)]
 struct FakeGpioInner {
     mode: Option<String>,
@@ -110,6 +126,10 @@ struct FakeGpioInner {
     setup_calls: Vec<(u32, String)>,
     outputs: HashMap<u32, u8>,
     cleaned: Option<Vec<u32>>,
+    /// All `FakePwm` instances created via `pwm()`, kept as shared refs so
+    /// that test snapshots reflect the latest state.
+    pwms: Vec<Arc<Mutex<FakePwmInner>>>,
+    pwm_pins: Vec<(u32, f64)>,
 }
 
 /// A no-op GPIO controller for simulation.  All state is stored inside a
@@ -144,6 +164,31 @@ impl FakeGpio {
     pub fn cleaned(&self) -> Option<Vec<u32>> {
         self.inner.lock().unwrap().cleaned.clone()
     }
+
+    /// Snapshot of all PWM channels created since the last [`reset_state`].
+    pub fn pwms_snapshot(&self) -> Vec<FakePwmSnapshot> {
+        let g = self.inner.lock().unwrap();
+        g.pwms
+            .iter()
+            .zip(g.pwm_pins.iter())
+            .map(|(arc, (pin, freq))| {
+                let inner = arc.lock().unwrap();
+                FakePwmSnapshot {
+                    pin: *pin,
+                    frequency: *freq,
+                    duty_cycle: inner.duty_cycle,
+                    started: inner.started,
+                    stopped: inner.stopped,
+                }
+            })
+            .collect()
+    }
+
+    /// Reset all recorded state — mirrors the Python `reset_gpio` pytest fixture.
+    pub fn reset_state(&self) {
+        let mut g = self.inner.lock().unwrap();
+        *g = FakeGpioInner::default();
+    }
 }
 
 impl Default for FakeGpio {
@@ -174,7 +219,21 @@ impl Gpio for FakeGpio {
     }
 
     fn pwm(&self, pin: u32, frequency: f64) -> Box<dyn Pwm> {
-        Box::new(FakePwm::new(pin, frequency))
+        let shared_inner = Arc::new(Mutex::new(FakePwmInner {
+            duty_cycle: 0.0,
+            started: false,
+            stopped: false,
+        }));
+        {
+            let mut g = self.inner.lock().unwrap();
+            g.pwms.push(Arc::clone(&shared_inner));
+            g.pwm_pins.push((pin, frequency));
+        }
+        Box::new(FakePwm {
+            pin,
+            frequency,
+            inner: shared_inner,
+        })
     }
 
     fn cleanup(&self, pins: &[u32]) {

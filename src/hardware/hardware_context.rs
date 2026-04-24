@@ -1,10 +1,10 @@
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use tracing::warn;
 
 use super::modules::{
-    Ads1115, Bno055, Camera, FakeAds1115, FakeBno055, FakeCamera, FakeI2c, FakePca9685,
-    FakeSt3215, FakeVDevice, I2c, Pca9685, St3215, VDevice,
+    Ads1115, Bno055, Camera, FakeAds1115, FakeBno055, FakeCamera, FakeGpio, FakeI2c, FakePca9685,
+    FakeSt3215, FakeVDevice, Gpio, I2c, Pca9685, St3215, VDevice,
 };
 
 /// Central hardware context — owns every shared bus behind a `Mutex`.
@@ -20,11 +20,17 @@ use super::modules::{
 pub struct HardwareContext {
     i2c: Mutex<Box<dyn I2c>>,
     pca: Mutex<Box<dyn Pca9685>>,
+    /// Secondary PCA9685 used for servo PWM (`servo_pca` bus in Python).
+    servo_pca: Mutex<Box<dyn Pca9685>>,
     ads: Mutex<Box<dyn Ads1115>>,
     imu: Mutex<Box<dyn Bno055>>,
     servos: Mutex<Box<dyn St3215>>,
     camera: Mutex<Box<dyn Camera>>,
     hailo: Mutex<Box<dyn VDevice>>,
+    /// GPIO controller — exposed so motor code can call setup/output/pwm.
+    /// Wrapped in `Arc` so that motor structs can clone a handle without
+    /// borrowing the whole context.
+    pub gpio: Arc<Mutex<Box<dyn Gpio>>>,
 }
 
 impl HardwareContext {
@@ -33,11 +39,13 @@ impl HardwareContext {
         Self {
             i2c: Mutex::new(Box::new(FakeI2c)),
             pca: Mutex::new(Box::new(FakePca9685::new())),
+            servo_pca: Mutex::new(Box::new(FakePca9685::new())),
             ads: Mutex::new(Box::new(FakeAds1115::new())),
             imu: Mutex::new(Box::new(FakeBno055::new())),
-            servos: Mutex::new(Box::new(FakeSt3215)),
+            servos: Mutex::new(Box::new(FakeSt3215::new())),
             camera: Mutex::new(Box::new(FakeCamera)),
             hailo: Mutex::new(Box::new(FakeVDevice)),
+            gpio: Arc::new(Mutex::new(Box::new(FakeGpio::new()))),
         }
     }
 
@@ -51,6 +59,11 @@ impl HardwareContext {
 
     pub fn pca(&self) -> MutexGuard<'_, Box<dyn Pca9685>> {
         self.pca.lock().expect("pca mutex poisoned")
+    }
+
+    /// Acquire the servo PCA9685 bus (key `"servo_pca"` in Python).
+    pub fn servo_pca(&self) -> MutexGuard<'_, Box<dyn Pca9685>> {
+        self.servo_pca.lock().expect("servo_pca mutex poisoned")
     }
 
     pub fn ads(&self) -> MutexGuard<'_, Box<dyn Ads1115>> {

@@ -125,6 +125,54 @@ pub struct MotorSchema {
     pub reversed: Option<bool>,
 }
 
+// ---------------------------------------------------------------------------
+// ServoSchema
+// ---------------------------------------------------------------------------
+
+/// Configuration for a single servo motor.
+///
+/// PWM servos (`type = "pwm"`) use `pwm_pin`, `min_angle`, `max_angle`,
+/// `min_pulse`, and `max_pulse`.  UART (ST3215) servos (`type = "uart"`) use
+/// `id`, `min_angle`, `max_angle`, `min_tick`, and `max_tick`.  All fields
+/// other than `name` and `type` are optional so that both servo families can
+/// share one struct.
+#[derive(Debug, Clone, Deserialize, serde::Serialize)]
+pub struct ServoSchema {
+    pub name: String,
+    /// Must be `"pwm"` or `"uart"`.
+    #[serde(rename = "type")]
+    pub servo_type: String,
+    /// PWM channel/pin number (PWM servos).
+    pub pwm_pin: Option<u32>,
+    pub min_angle: Option<f64>,
+    pub max_angle: Option<f64>,
+    /// Minimum pulse width in microseconds (PWM servos).
+    pub min_pulse: Option<f64>,
+    /// Maximum pulse width in microseconds (PWM servos).
+    pub max_pulse: Option<f64>,
+    /// ST3215 bus ID (UART servos).
+    pub id: Option<u8>,
+    /// Minimum tick position (UART servos).
+    pub min_tick: Option<i32>,
+    /// Maximum tick position (UART servos).
+    pub max_tick: Option<i32>,
+}
+
+impl ServoSchema {
+    fn validate(&self) -> Result<(), ConfigError> {
+        if self.name.trim().is_empty() {
+            return Err(validation_err("servo name must not be empty"));
+        }
+        if self.servo_type != "pwm" && self.servo_type != "uart" {
+            return Err(validation_err(format!(
+                "servo type must be 'pwm' or 'uart', got '{}'",
+                self.servo_type
+            )));
+        }
+        Ok(())
+    }
+}
+
 impl MotorSchema {
     fn validate_and_apply(&mut self) -> Result<(), ConfigError> {
         if self.name.trim().is_empty() {
@@ -510,6 +558,8 @@ impl MotionControllerSchema {
 #[derive(Debug, Clone, Deserialize, serde::Serialize)]
 struct RobotConfigRaw {
     motors: Vec<MotorSchema>,
+    #[serde(default)]
+    servos: Vec<ServoSchema>,
     busses: BusSchema,
     logging: LoggingSchema,
     controller: Vec<ControllerEntrySchema>,
@@ -527,6 +577,7 @@ struct RobotConfigRaw {
 #[derive(Debug, Clone)]
 pub struct RobotConfigSchema {
     pub motors: Vec<MotorSchema>,
+    pub servos: Vec<ServoSchema>,
     pub busses: BusSchema,
     pub logging: LoggingSchema,
     pub controller: Vec<ControllerEntrySchema>,
@@ -555,6 +606,11 @@ impl RobotConfigSchema {
         }
         for m in &mut raw.motors {
             m.validate_and_apply()?;
+        }
+
+        // servos — optional; validate each entry if present
+        for s in &raw.servos {
+            s.validate()?;
         }
 
         // busses
@@ -636,6 +692,7 @@ impl RobotConfigSchema {
 
         Ok(RobotConfigSchema {
             motors: raw.motors,
+            servos: raw.servos,
             busses: raw.busses,
             logging: raw.logging,
             controller: raw.controller,
@@ -700,12 +757,30 @@ impl Config {
         })
     }
 
+    /// Construct a `Config` directly from a pre-built `RobotConfigSchema`
+    /// without loading or validating a file.
+    ///
+    /// This is the Rust equivalent of Python's `NonValidatingConfig` helper
+    /// used in unit tests.  Only available in `#[cfg(test)]` contexts to
+    /// prevent accidental use in production code.
+    #[cfg(test)]
+    pub fn from_schema(data: RobotConfigSchema) -> Self {
+        Config {
+            path: std::path::PathBuf::from("<test>"),
+            data,
+        }
+    }
+
     // -----------------------------------------------------------------------
     // Typed accessors (preferred over generic Index)
     // -----------------------------------------------------------------------
 
     pub fn motors(&self) -> &[MotorSchema] {
         &self.data.motors
+    }
+
+    pub fn servos(&self) -> &[ServoSchema] {
+        &self.data.servos
     }
 
     pub fn busses(&self) -> &BusSchema {
@@ -761,6 +836,7 @@ impl Config {
     pub fn get_value(&self, key: &str) -> Option<Value> {
         match key {
             "motors" => serde_json::to_value(&self.data.motors).ok(),
+            "servos" => serde_json::to_value(&self.data.servos).ok(),
             "busses" => serde_json::to_value(&self.data.busses).ok(),
             "logging" => serde_json::to_value(&self.data.logging).ok(),
             "controller" => serde_json::to_value(&self.data.controller).ok(),
