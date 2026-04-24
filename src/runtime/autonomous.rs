@@ -64,8 +64,10 @@ impl AutonomousRobot {
         let config = Arc::new(config);
         let hw = Arc::new(HardwareContext::new());
 
-        // --- VisionOperation (stub) ---
-        let vision_op = VisionOperation::new();
+        // --- VisionOperation ---
+        // Constructs the real pipeline if vision config + ONNX weights are present;
+        // falls back to stub (empty tracks) gracefully when they are not.
+        let vision_op = VisionOperation::new(&config, Arc::clone(&hw));
         let vision_context = vision_op.context_handle();
         let vision_runner = OperationRunner::new(
             "VisionOperation".to_string(),

@@ -43,7 +43,7 @@ impl HardwareContext {
             ads: Mutex::new(Box::new(FakeAds1115::new())),
             imu: Mutex::new(Box::new(FakeBno055::new())),
             servos: Mutex::new(Box::new(FakeSt3215::new())),
-            camera: Mutex::new(Box::new(FakeCamera)),
+            camera: Mutex::new(Box::new(FakeCamera::new())),
             hailo: Mutex::new(Box::new(FakeVDevice)),
             gpio: Arc::new(Mutex::new(Box::new(FakeGpio::new()))),
         }

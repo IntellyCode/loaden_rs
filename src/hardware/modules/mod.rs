@@ -18,7 +18,7 @@ pub use analog_in::*;
 pub use bno::*;
 pub use board::*;
 pub use busio::*;
-pub use camera::{Camera, DistortionModel, FakeCamera, Intrinsics, NumpyFrame};
+pub use camera::{Camera, ColorFrame, DepthFrame, DistortionModel, FakeCamera, Intrinsics, NumpyFrame};
 pub use gpio::*;
 pub use hailo::*;
 pub use inputs::*;
