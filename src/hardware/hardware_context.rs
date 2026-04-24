@@ -2,13 +2,14 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use tracing::warn;
 
-use super::modules::{
-    Ads1115, Bno055, Camera, FakeAds1115, FakeBno055, FakeCamera, FakeGpio, FakeI2c, FakePca9685,
-    FakeSt3215, FakeVDevice, Gpio, I2c, Pca9685, St3215, VDevice,
-};
+use super::modules::{Ads1115, Bno055, Camera, FakeI2c, FakePca9685, FakeSt3215, FakeVDevice, Gpio, I2c, Pca9685, St3215, VDevice};
+#[cfg(feature = "simulate")]
+use super::modules::{FakeAds1115, FakeBno055, FakeCamera, FakeGpio};
 
 #[cfg(all(not(feature = "simulate"), target_os = "linux"))]
-use super::modules::{RealSenseCamera, RpiAds1115, RpiBno055, RpiGpio, RpiPca9685};
+use super::modules::{RpiAds1115, RpiBno055, RpiGpio, RpiPca9685};
+#[cfg(all(not(feature = "simulate"), target_os = "linux"))]
+use crate::hardware::camera::RealSenseCamera;
 
 /// Central hardware context — owns every shared bus behind a `Mutex`.
 ///

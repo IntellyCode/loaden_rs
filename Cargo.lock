@@ -896,6 +896,7 @@ dependencies = [
  "image",
  "imageproc",
  "nalgebra 0.33.3",
+ "nb",
  "ndarray 0.16.1",
  "ort",
  "pathfinding",
