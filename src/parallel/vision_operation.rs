@@ -43,26 +43,6 @@ use crate::vision::processing::{FindClass, LetterBoxer, ReIDPreprocessor};
 use crate::utils::similarity::l2_normalize;
 
 // ---------------------------------------------------------------------------
-// Error type
-// ---------------------------------------------------------------------------
-
-/// Errors that can occur while constructing `VisionOperation`.
-#[derive(Debug)]
-pub enum VisionOperationError {
-    Config(String),
-}
-
-impl std::fmt::Display for VisionOperationError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            VisionOperationError::Config(s) => write!(f, "VisionOperation config error: {}", s),
-        }
-    }
-}
-
-impl std::error::Error for VisionOperationError {}
-
-// ---------------------------------------------------------------------------
 // Inner pipeline (real) vs. stub
 // ---------------------------------------------------------------------------
 
