@@ -40,7 +40,7 @@
 /// Profiling (per-stage timing averaged every N frames) is not yet ported.
 /// Add a `profile_interval` field and timing logic in a follow-up batch.
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use image::{ImageBuffer, Rgb, RgbImage};
@@ -73,7 +73,7 @@ use crate::vision::inference::{BatchedHailoInferenceModel, HailoInferenceModel};
 ///
 /// Returns `None` if the file is missing or the model fails to initialise
 /// (stub mode — no crash).
-fn load_yolo(path: &PathBuf) -> Option<Box<dyn InferenceModel + Send>> {
+fn load_yolo(path: &Path) -> Option<Box<dyn InferenceModel + Send>> {
     #[cfg(feature = "simulate")]
     {
         OnnxInferenceModel::new(path)
@@ -97,7 +97,7 @@ fn load_yolo(path: &PathBuf) -> Option<Box<dyn InferenceModel + Send>> {
 /// Load the ReID (OSNet) model from `path`.
 ///
 /// Returns `None` if the file is missing or the model fails to initialise.
-fn load_osnet(path: &PathBuf) -> Option<Box<dyn InferenceModel + Send>> {
+fn load_osnet(path: &Path) -> Option<Box<dyn InferenceModel + Send>> {
     #[cfg(feature = "simulate")]
     {
         BatchedOnnxInferenceModel::new(path, 8)
