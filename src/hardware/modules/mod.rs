@@ -8,6 +8,8 @@ mod gpio;
 mod gpio_rpi;
 mod hailo;
 mod inputs;
+#[cfg(feature = "hardware-gamepad")]
+mod inputs_gilrs;
 mod pca;
 #[cfg(feature = "hardware-rpi")]
 mod pca_rpi;
@@ -33,6 +35,8 @@ pub use gpio::*;
 pub use gpio_rpi::{RpiGpio, RpiPwm};
 pub use hailo::*;
 pub use inputs::*;
+#[cfg(feature = "hardware-gamepad")]
+pub use inputs_gilrs::GilrsGamepad;
 pub use pca::*;
 #[cfg(feature = "hardware-rpi")]
 pub use pca_rpi::{RpiPca9685, RpiPcaChannel};
