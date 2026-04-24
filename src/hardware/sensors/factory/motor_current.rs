@@ -121,7 +121,7 @@ mod tests {
 
     #[test]
     fn test_build_motor_current_rejects_too_many_motors() {
-        let motors = (0..5).map(|i| make_motor(&format!("m{}", i))).collect();
+        let motors = (0..5).map(|i| make_motor(&format!("m{i}"))).collect();
         let config = make_config(motors);
         let ctx = Arc::new(HardwareContext::new());
         let result = build_motor_current(&config, ctx);

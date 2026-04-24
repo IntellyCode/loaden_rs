@@ -81,7 +81,7 @@ impl IdentityGallery {
                 let sim = similarity[(person, det)];
                 if sim >= self.similarity_threshold {
                     // Negate: we want min-cost = max-similarity.
-                    (-(sim as f64) * SCALE) as i64
+                    (-f64::from(sim) * SCALE) as i64
                 } else {
                     BLOCKED
                 }

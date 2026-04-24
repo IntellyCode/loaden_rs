@@ -40,7 +40,7 @@ impl ControllerSignal {
 
     /// Convenience setter: wraps an integer as `Some(value as f64)`.
     pub fn set_int(&mut self, name: &str, value: i32) {
-        self.values.insert(name.to_string(), Some(value as f64));
+        self.values.insert(name.to_string(), Some(f64::from(value)));
     }
 
     /// Return a cached value, or `None` if the key is absent or its value is `None`.

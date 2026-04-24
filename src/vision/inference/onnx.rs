@@ -62,7 +62,7 @@ impl InferenceModel for OnnxInferenceModel {
         }
 
         // Cast u8 → f32 (most ONNX vision models expect float inputs).
-        let float_input: Array<f32, IxDyn> = input.mapv(|v| v as f32);
+        let float_input: Array<f32, IxDyn> = input.mapv(f32::from);
 
         // Build an ort Tensor from the ndarray by using its raw shape + data.
         let shape: Vec<usize> = float_input.shape().to_vec();

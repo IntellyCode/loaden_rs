@@ -171,14 +171,14 @@ impl Guider for HistogramGuider {
         self.update_min_bin(moving_entity.point.x as i32);
 
         let bin = self.min_bin.unwrap_or(0);
-        let x = (self.depth_bin_boundaries[bin] + self.depth_bin_boundaries[bin + 1]) as f64 / 2.0;
-        let y = self.intrinsics.height as f64 / 2.0;
+        let x = f64::from(self.depth_bin_boundaries[bin] + self.depth_bin_boundaries[bin + 1]) / 2.0;
+        let y = f64::from(self.intrinsics.height) / 2.0;
 
         GuidePoint {
             point: crate::core::CameraPoint {
                 x,
                 y,
-                depth: half_depth as f64,
+                depth: f64::from(half_depth),
             },
         }
     }
@@ -283,7 +283,7 @@ mod tests {
 
         assert_abs_diff_eq!(guide_point.point.depth, 2.0, epsilon = 1e-9);
         assert_abs_diff_eq!(guide_point.point.y, 2.0, epsilon = 1e-9);
-        assert!(guide_point.point.x >= 0.0 && guide_point.point.x <= intrinsics.width as f64);
+        assert!(guide_point.point.x >= 0.0 && guide_point.point.x <= f64::from(intrinsics.width));
     }
 
     // -----------------------------------------------------------------------

@@ -209,7 +209,7 @@ mod tests {
     fn test_speed_interpolates_linearly_in_range() {
         let controller = make_controller();
         let speed = controller.speed(1.65);
-        assert!((speed - 50.0).abs() < 1e-9, "expected ~50.0, got {}", speed);
+        assert!((speed - 50.0).abs() < 1e-9, "expected ~50.0, got {speed}");
     }
 
     // -----------------------------------------------------------------------
@@ -232,10 +232,10 @@ mod tests {
     fn test_angular_vel_scales_and_clamps() {
         let controller = make_controller();
         let pos = controller.angular_vel(0.2);
-        assert!((pos - 5.0).abs() < 1e-9, "expected 5.0, got {}", pos);
+        assert!((pos - 5.0).abs() < 1e-9, "expected 5.0, got {pos}");
 
         let neg = controller.angular_vel(-0.2);
-        assert!((neg - (-5.0)).abs() < 1e-9, "expected -5.0, got {}", neg);
+        assert!((neg - (-5.0)).abs() < 1e-9, "expected -5.0, got {neg}");
 
         // Clamped at max
         assert_eq!(controller.angular_vel(1.0), 10.0);
@@ -282,8 +282,7 @@ mod tests {
         let val = controller.angular_vel(0.051);
         assert!(
             (val - 1.275).abs() < 1e-9,
-            "expected 1.275, got {}",
-            val
+            "expected 1.275, got {val}"
         );
     }
 
@@ -295,7 +294,7 @@ mod tests {
     fn test_control_returns_speed_and_angular_velocity_together() {
         let controller = make_controller();
         let (speed, angular_vel) = controller.control(1.65, 0.2);
-        assert!((speed - 50.0).abs() < 1e-9, "expected speed ~50.0, got {}", speed);
-        assert!((angular_vel - 5.0).abs() < 1e-9, "expected angular_vel ~5.0, got {}", angular_vel);
+        assert!((speed - 50.0).abs() < 1e-9, "expected speed ~50.0, got {speed}");
+        assert!((angular_vel - 5.0).abs() < 1e-9, "expected angular_vel ~5.0, got {angular_vel}");
     }
 }

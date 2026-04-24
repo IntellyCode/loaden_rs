@@ -60,6 +60,6 @@ impl DepthFrame {
 
     /// Convert to a `NumpyFrame` (f32) for use with depth analyzers and guiders.
     pub fn to_numpy_frame(&self) -> NumpyFrame {
-        NumpyFrame::new(self.data.mapv(|v| v as f32))
+        NumpyFrame::new(self.data.mapv(f32::from))
     }
 }

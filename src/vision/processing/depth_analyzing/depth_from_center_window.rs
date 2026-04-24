@@ -28,11 +28,11 @@ impl DepthAnalyzer for DepthFromCenterWindow {
         fp1: FramePoint,
         fp2: FramePoint,
     ) -> CameraPoint {
-        let width = (fp2.x - fp1.x + 1) as f64;
-        let height = (fp2.y - fp1.y + 1) as f64;
+        let width = f64::from(fp2.x - fp1.x + 1);
+        let height = f64::from(fp2.y - fp1.y + 1);
 
-        let center_x = (fp1.x + fp2.x) / 2;
-        let center_y = (fp1.y + fp2.y) / 2;
+        let center_x = i32::midpoint(fp1.x, fp2.x);
+        let center_y = i32::midpoint(fp1.y, fp2.y);
 
         let window_width = ((width * self.width_ratio) as i32).max(1);
         let window_height = ((height * self.height_ratio) as i32).max(1);
@@ -47,7 +47,7 @@ impl DepthAnalyzer for DepthFromCenterWindow {
             .iter()
             .copied()
             .filter(|&v| v != 0.0)
-            .map(|v| v as f64)
+            .map(f64::from)
             .collect();
 
         let z = if valid.is_empty() {
@@ -57,8 +57,8 @@ impl DepthAnalyzer for DepthFromCenterWindow {
         };
 
         CameraPoint {
-            x: center_x as f64,
-            y: center_y as f64,
+            x: f64::from(center_x),
+            y: f64::from(center_y),
             depth: z,
         }
     }

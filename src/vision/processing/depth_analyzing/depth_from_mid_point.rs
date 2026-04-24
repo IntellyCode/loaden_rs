@@ -16,10 +16,10 @@ impl DepthAnalyzer for DepthFromMidPoint {
         fp1: FramePoint,
         fp2: FramePoint,
     ) -> CameraPoint {
-        let mid_y = ((fp1.y + fp2.y) / 2) as usize;
-        let mid_x = ((fp1.x + fp2.x) / 2) as usize;
+        let mid_y = i32::midpoint(fp1.y, fp2.y) as usize;
+        let mid_x = i32::midpoint(fp1.x, fp2.x) as usize;
 
-        let z = depth[[mid_y, mid_x]] as f64 / 1000.0;
+        let z = f64::from(depth[[mid_y, mid_x]]) / 1000.0;
         CameraPoint {
             x: mid_x as f64,
             y: mid_y as f64,

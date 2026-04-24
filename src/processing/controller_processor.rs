@@ -25,19 +25,18 @@ impl ControllerProcessor {
         let entry = self
             .config
             .get_controller_input(key)
-            .ok_or_else(|| format!("unknown controller input '{}'", key))?;
+            .ok_or_else(|| format!("unknown controller input '{key}'"))?;
 
-        let max = entry.max.map(|v| v as f64);
-        let min = entry.min.map(|v| v as f64);
-        let default = entry.default.map(|v| v as f64);
+        let max = entry.max.map(f64::from);
+        let min = entry.min.map(f64::from);
+        let default = entry.default.map(f64::from);
         let inverted = entry.inverted;
 
         match (min, max) {
             (Some(minm), Some(maxm)) => {
                 if value > maxm || value < minm {
                     return Err(format!(
-                        "Controller value must be between {} and {} defined in config",
-                        minm, maxm
+                        "Controller value must be between {minm} and {maxm} defined in config"
                     ));
                 }
                 let def = default.unwrap_or(f64::midpoint(minm, maxm));
@@ -146,7 +145,7 @@ mod tests {
         let processor = ControllerProcessor::new(ranged_config(false));
         let result = processor.process(signal(Some(255.0))).unwrap();
         let v = result.values["stick"].unwrap();
-        assert!((v - 100.0).abs() < 1e-9, "expected 100.0, got {}", v);
+        assert!((v - 100.0).abs() < 1e-9, "expected 100.0, got {v}");
     }
 
     #[test]
@@ -154,7 +153,7 @@ mod tests {
         let processor = ControllerProcessor::new(ranged_config(false));
         let result = processor.process(signal(Some(0.0))).unwrap();
         let v = result.values["stick"].unwrap();
-        assert!((v - (-100.0)).abs() < 1e-9, "expected -100.0, got {}", v);
+        assert!((v - (-100.0)).abs() < 1e-9, "expected -100.0, got {v}");
     }
 
     #[test]
@@ -162,7 +161,7 @@ mod tests {
         let processor = ControllerProcessor::new(ranged_config(false));
         let result = processor.process(signal(Some(127.0))).unwrap();
         let v = result.values["stick"].unwrap();
-        assert!(v.abs() < 1e-9, "expected 0.0, got {}", v);
+        assert!(v.abs() < 1e-9, "expected 0.0, got {v}");
     }
 
     #[test]
@@ -170,7 +169,7 @@ mod tests {
         let processor = ControllerProcessor::new(ranged_config(true));
         let result = processor.process(signal(Some(255.0))).unwrap();
         let v = result.values["stick"].unwrap();
-        assert!((v - (-100.0)).abs() < 1e-9, "expected -100.0, got {}", v);
+        assert!((v - (-100.0)).abs() < 1e-9, "expected -100.0, got {v}");
     }
 
     #[test]
@@ -181,8 +180,7 @@ mod tests {
         let msg = result.unwrap_err();
         assert!(
             msg.contains("between"),
-            "error message should mention range, got: {}",
-            msg
+            "error message should mention range, got: {msg}"
         );
     }
 
@@ -192,7 +190,7 @@ mod tests {
         let processor = ControllerProcessor::new(make_config(None, None, None, false));
         let result = processor.process(signal(Some(42.0))).unwrap();
         let v = result.values["stick"].unwrap();
-        assert!((v - 42.0).abs() < 1e-9, "expected 42.0, got {}", v);
+        assert!((v - 42.0).abs() < 1e-9, "expected 42.0, got {v}");
     }
 
     #[test]

@@ -39,8 +39,8 @@ impl DepthAnalyzer for DepthFromPercentileAvg {
         fp1: FramePoint,
         fp2: FramePoint,
     ) -> CameraPoint {
-        let mid_x = (fp1.x + fp2.x) / 2;
-        let mid_y = (fp1.y + fp2.y) / 2;
+        let mid_x = i32::midpoint(fp1.x, fp2.x);
+        let mid_y = i32::midpoint(fp1.y, fp2.y);
 
         // Flatten the rectangular region and collect non-zero values.
         let region = depth.slice(ndarray::s![
@@ -53,8 +53,8 @@ impl DepthAnalyzer for DepthFromPercentileAvg {
         let valid_count = non_zeros.len();
         if valid_count == 0 {
             return CameraPoint {
-                x: mid_x as f64,
-                y: mid_y as f64,
+                x: f64::from(mid_x),
+                y: f64::from(mid_y),
                 depth: 0.0,
             };
         }
@@ -68,11 +68,11 @@ impl DepthAnalyzer for DepthFromPercentileAvg {
         non_zeros.sort_unstable_by(|a, b| a.partial_cmp(b).unwrap());
 
         let band = &non_zeros[lower_rank..upper_rank];
-        let mean: f64 = band.iter().map(|&v| v as f64).sum::<f64>() / band.len() as f64;
+        let mean: f64 = band.iter().map(|&v| f64::from(v)).sum::<f64>() / band.len() as f64;
 
         CameraPoint {
-            x: mid_x as f64,
-            y: mid_y as f64,
+            x: f64::from(mid_x),
+            y: f64::from(mid_y),
             depth: mean / 1000.0,
         }
     }

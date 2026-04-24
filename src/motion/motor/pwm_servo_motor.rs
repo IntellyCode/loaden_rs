@@ -54,11 +54,11 @@ impl PwmServoMotor {
             .iter()
             .find(|s| s.name == name)
             .ok_or_else(|| {
-                MotorError::Configuration(format!("Servo '{}' not found in configuration.", name))
+                MotorError::Configuration(format!("Servo '{name}' not found in configuration."))
             })?;
 
         let pwm_pin = servo_cfg.pwm_pin.ok_or_else(|| {
-            MotorError::Configuration(format!("Servo '{}' missing pwm_pin", name))
+            MotorError::Configuration(format!("Servo '{name}' missing pwm_pin"))
         })?;
 
         let pwm_source = config
@@ -72,16 +72,16 @@ impl PwmServoMotor {
         })?;
 
         let min_angle = servo_cfg.min_angle.ok_or_else(|| {
-            MotorError::Configuration(format!("Servo '{}' missing min_angle", name))
+            MotorError::Configuration(format!("Servo '{name}' missing min_angle"))
         })?;
         let max_angle = servo_cfg.max_angle.ok_or_else(|| {
-            MotorError::Configuration(format!("Servo '{}' missing max_angle", name))
+            MotorError::Configuration(format!("Servo '{name}' missing max_angle"))
         })?;
         let min_pulse = servo_cfg.min_pulse.ok_or_else(|| {
-            MotorError::Configuration(format!("Servo '{}' missing min_pulse", name))
+            MotorError::Configuration(format!("Servo '{name}' missing min_pulse"))
         })?;
         let max_pulse = servo_cfg.max_pulse.ok_or_else(|| {
-            MotorError::Configuration(format!("Servo '{}' missing max_pulse", name))
+            MotorError::Configuration(format!("Servo '{name}' missing max_pulse"))
         })?;
 
         debug!(

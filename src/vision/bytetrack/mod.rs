@@ -310,9 +310,9 @@ impl Track {
 
 /// Convert a `BoundingBox` to XYAH measurement vector `[cx, cy, aspect, height]`.
 fn bbox_to_xyah(b: &BoundingBox) -> SVector<f64, 4> {
-    let h = b.height() as f64;
+    let h = f64::from(b.height());
     let h_safe = h.max(1e-6);
-    SVector::<f64, 4>::new(b.cx() as f64, b.cy() as f64, b.width() as f64 / h_safe, h)
+    SVector::<f64, 4>::new(f64::from(b.cx()), f64::from(b.cy()), f64::from(b.width()) / h_safe, h)
 }
 
 // ── Hungarian assignment ──────────────────────────────────────────────────────
@@ -354,7 +354,7 @@ fn linear_assignment(
         let (ti, di) = if transposed { (c, r) } else { (r, c) };
         let dist = iou_distance(&tracks[ti].last_box, &dets[di]);
         if dist <= thresh {
-            (dist as f64 * SCALE) as i64
+            (f64::from(dist) * SCALE) as i64
         } else {
             BLOCKED
         }
