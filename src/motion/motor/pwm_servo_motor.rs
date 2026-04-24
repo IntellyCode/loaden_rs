@@ -59,7 +59,7 @@ impl PwmServoMotor {
 
         let pwm_pin = servo_cfg.pwm_pin.ok_or_else(|| {
             MotorError::Configuration(format!("Servo '{}' missing pwm_pin", name))
-        })? as u32;
+        })?;
 
         let pwm_source = config
             .busses()

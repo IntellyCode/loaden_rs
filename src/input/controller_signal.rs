@@ -14,6 +14,12 @@ pub struct ControllerSignal {
     pub values: HashMap<String, Option<f64>>,
 }
 
+impl Default for ControllerSignal {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ControllerSignal {
     /// Initialize the signal storage dictionary.
     pub fn new() -> Self {

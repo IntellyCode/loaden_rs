@@ -75,14 +75,14 @@ impl MotionController {
     /// Clamp `x` to the range `[lo, hi]`.
     ///
     /// Mirrors `MotionController._clamp`.
-    fn _clamp(x: f64, lo: f64, hi: f64) -> f64 {
-        lo.max(hi.min(x))
+    fn clamp(x: f64, lo: f64, hi: f64) -> f64 {
+        x.clamp(lo, hi)
     }
 
     /// Compute the raw target speed for a given distance.
     ///
     /// Mirrors `MotionController._target_speed`.
-    fn _target_speed(&self, distance_meters: f64) -> f64 {
+    fn target_speed(&self, distance_meters: f64) -> f64 {
         if distance_meters <= self.params.min_distance {
             return 0.0;
         }
@@ -97,12 +97,12 @@ impl MotionController {
     /// Compute the raw target angular velocity for a given heading error.
     ///
     /// Mirrors `MotionController._target_angular_vel`.
-    fn _target_angular_vel(&self, angle_rads: f64) -> f64 {
+    fn target_angular_vel(&self, angle_rads: f64) -> f64 {
         if angle_rads.abs() < self.params.angle_deadband {
             return 0.0;
         }
         let angular_vel = angle_rads * self.params.rotation_multiplier;
-        Self::_clamp(angular_vel, -self.params.max_angular_vel, self.params.max_angular_vel)
+        Self::clamp(angular_vel, -self.params.max_angular_vel, self.params.max_angular_vel)
     }
 
     // -----------------------------------------------------------------------
@@ -114,7 +114,7 @@ impl MotionController {
     /// Returns `0.0` if the computed speed is below `min_speed`.
     /// Mirrors `MotionController.speed`.
     pub fn speed(&self, distance_meters: f64) -> f64 {
-        let speed = self._target_speed(distance_meters);
+        let speed = self.target_speed(distance_meters);
         if speed >= self.params.min_speed {
             speed
         } else {
@@ -127,7 +127,7 @@ impl MotionController {
     /// Returns `0.0` if the computed angular velocity magnitude is below
     /// `min_angular_vel`.  Mirrors `MotionController.angular_vel`.
     pub fn angular_vel(&self, angle_rads: f64) -> f64 {
-        let angular_vel = self._target_angular_vel(angle_rads);
+        let angular_vel = self.target_angular_vel(angle_rads);
         if angular_vel.abs() >= self.params.min_angular_vel {
             angular_vel
         } else {

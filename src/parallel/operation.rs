@@ -125,10 +125,7 @@ impl OperationRunner {
     /// the thread is still running (mirrors Python's `thread.join(timeout)`).
     /// If `timeout` is `None`, waits indefinitely.
     pub fn join(&mut self, timeout: Option<Duration>) {
-        let handle = match self.thread.take() {
-            Some(h) => h,
-            None => return,
-        };
+        let Some(handle) = self.thread.take() else { return };
 
         match timeout {
             None => {

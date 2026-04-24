@@ -100,9 +100,8 @@ impl AutonomousPlanner {
         snapshot: Option<&HumanGuideWorldPoints>,
     ) -> Vec<Box<dyn BaseDriverInstruction>> {
         // No snapshot → stop.
-        let snapshot = match snapshot {
-            None => return vec![Box::new(Stop::new())],
-            Some(s) => s,
+        let Some(snapshot) = snapshot else {
+            return vec![Box::new(Stop::new())];
         };
 
         let xg = snapshot.x_guide;
