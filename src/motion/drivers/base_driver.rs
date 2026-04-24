@@ -120,8 +120,7 @@ impl BaseDriver {
     /// Move all wheels at the same speed (forward or backward).
     pub fn straight(&mut self, target_speed: f64) {
         for name in WHEEL_ORDER {
-            let stepped = self.update_speed(name, target_speed);
-            let clamped = Self::clamp_speed(stepped, target_speed);
+            let clamped = self.step_motor(name, target_speed);
             *self.current_speeds.get_mut(name).expect("wheel registered") = clamped;
         }
         self.drive();
@@ -130,10 +129,10 @@ impl BaseDriver {
     /// Rotate in place: left wheels forward, right wheels backward (or vice
     /// versa).  Positive `target_speed` → clockwise rotation.
     pub fn rotate(&mut self, target_speed: f64) {
-        let fl = Self::clamp_speed(self.update_speed("fl_motor",  target_speed),  target_speed);
-        let fr = Self::clamp_speed(self.update_speed("fr_motor", -target_speed), -target_speed);
-        let bl = Self::clamp_speed(self.update_speed("bl_motor",  target_speed),  target_speed);
-        let br = Self::clamp_speed(self.update_speed("br_motor", -target_speed), -target_speed);
+        let fl = self.step_motor("fl_motor",  target_speed);
+        let fr = self.step_motor("fr_motor", -target_speed);
+        let bl = self.step_motor("bl_motor",  target_speed);
+        let br = self.step_motor("br_motor", -target_speed);
         self.current_speeds.insert("fl_motor".to_string(), fl);
         self.current_speeds.insert("fr_motor".to_string(), fr);
         self.current_speeds.insert("bl_motor".to_string(), bl);
@@ -144,10 +143,10 @@ impl BaseDriver {
     /// Strafe sideways using the mecanum wheel diagonal pattern.
     /// Positive `target_speed` → strafe right.
     pub fn strafe(&mut self, target_speed: f64) {
-        let fl = Self::clamp_speed(self.update_speed("fl_motor",  target_speed),  target_speed);
-        let fr = Self::clamp_speed(self.update_speed("fr_motor", -target_speed), -target_speed);
-        let bl = Self::clamp_speed(self.update_speed("bl_motor", -target_speed), -target_speed);
-        let br = Self::clamp_speed(self.update_speed("br_motor",  target_speed),  target_speed);
+        let fl = self.step_motor("fl_motor",  target_speed);
+        let fr = self.step_motor("fr_motor", -target_speed);
+        let bl = self.step_motor("bl_motor", -target_speed);
+        let br = self.step_motor("br_motor",  target_speed);
         self.current_speeds.insert("fl_motor".to_string(), fl);
         self.current_speeds.insert("fr_motor".to_string(), fr);
         self.current_speeds.insert("bl_motor".to_string(), bl);
@@ -159,10 +158,10 @@ impl BaseDriver {
     ///
     /// Each speed is ramped and clamped before being applied.
     pub fn set_speeds(&mut self, fl: f64, fr: f64, bl: f64, br: f64) {
-        let fl_s = Self::clamp_speed(self.update_speed("fl_motor", fl), fl);
-        let fr_s = Self::clamp_speed(self.update_speed("fr_motor", fr), fr);
-        let bl_s = Self::clamp_speed(self.update_speed("bl_motor", bl), bl);
-        let br_s = Self::clamp_speed(self.update_speed("br_motor", br), br);
+        let fl_s = self.step_motor("fl_motor", fl);
+        let fr_s = self.step_motor("fr_motor", fr);
+        let bl_s = self.step_motor("bl_motor", bl);
+        let br_s = self.step_motor("br_motor", br);
         self.current_speeds.insert("fl_motor".to_string(), fl_s);
         self.current_speeds.insert("fr_motor".to_string(), fr_s);
         self.current_speeds.insert("bl_motor".to_string(), bl_s);
@@ -195,6 +194,16 @@ impl BaseDriver {
     // -----------------------------------------------------------------------
     // Internal helpers — mirrors Python underscore methods
     // -----------------------------------------------------------------------
+
+    /// Ramp and clamp a single motor: one `update_speed` step towards `target`,
+    /// then clamp so we don't overshoot.
+    ///
+    /// Extracted to eliminate the repeated `Self::clamp_speed(self.update_speed(name, t), t)`
+    /// pattern that appears once per wheel in `straight`, `rotate`, `strafe`, and `set_speeds`.
+    #[inline]
+    fn step_motor(&self, name: &str, target: f64) -> f64 {
+        Self::clamp_speed(self.update_speed(name, target), target)
+    }
 
     /// Incrementally step `current_speed` towards `target_speed` by at most
     /// `SPEED_STEP`.
@@ -330,19 +339,25 @@ mod tests {
         assert_eq!(driver.current_speeds["br_motor"], -100.0);
     }
 
+    /// Table-driven test for `clamp_speed` boundary cases.
+    ///
+    /// Consolidates three near-identical one-liner tests (positive overshoot,
+    /// negative overshoot, zero-target pass-through) into a single parameterised case.
     #[test]
-    fn test_clamp_speed_prevents_positive_overshoot() {
-        assert_eq!(BaseDriver::clamp_speed(105.0, 100.0), 100.0);
-    }
-
-    #[test]
-    fn test_clamp_speed_prevents_negative_overshoot() {
-        assert_eq!(BaseDriver::clamp_speed(-105.0, -100.0), -100.0);
-    }
-
-    #[test]
-    fn test_clamp_speed_passes_through_at_zero_target() {
-        assert_eq!(BaseDriver::clamp_speed(5.0, 0.0), 5.0);
+    fn test_clamp_speed_boundary_cases() {
+        // (new_speed, target, expected)
+        let cases: &[(f64, f64, f64)] = &[
+            (105.0, 100.0, 100.0),   // positive overshoot → clamped to target
+            (-105.0, -100.0, -100.0), // negative overshoot → clamped to target
+            (5.0, 0.0, 5.0),          // zero target → value passed through unchanged
+        ];
+        for &(new_speed, target, expected) in cases {
+            assert_eq!(
+                BaseDriver::clamp_speed(new_speed, target),
+                expected,
+                "clamp_speed({new_speed}, {target}) should be {expected}"
+            );
+        }
     }
 
     // -----------------------------------------------------------------------

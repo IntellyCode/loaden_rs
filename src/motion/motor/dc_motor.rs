@@ -506,28 +506,28 @@ mod tests {
         }
     }
 
+    /// Table-driven test for `normalize_speed` clamping and pass-through.
+    ///
+    /// Consolidates three near-identical tests (above-100, below-−100, valid passthrough)
+    /// that shared the same setup and differed only in (input, expected output).
     #[test]
-    fn test_normalize_speed_clamps_above_100() {
+    fn test_normalize_speed_clamp_and_passthrough() {
         let config = make_config();
         let hw = make_hw();
         let motor = DCMotor::new(&config, hw, "front_left").unwrap();
-        assert_eq!(motor.normalize_speed(150.0).unwrap(), 100.0);
-    }
 
-    #[test]
-    fn test_normalize_speed_clamps_below_negative_100() {
-        let config = make_config();
-        let hw = make_hw();
-        let motor = DCMotor::new(&config, hw, "front_left").unwrap();
-        assert_eq!(motor.normalize_speed(-150.0).unwrap(), -100.0);
-    }
-
-    #[test]
-    fn test_normalize_speed_passes_through_valid_value() {
-        let config = make_config();
-        let hw = make_hw();
-        let motor = DCMotor::new(&config, hw, "front_left").unwrap();
-        assert_eq!(motor.normalize_speed(42.0).unwrap(), 42.0);
+        let cases: &[(f64, f64)] = &[
+            (150.0, 100.0),   // above range → clamped to 100
+            (-150.0, -100.0), // below range → clamped to −100
+            (42.0, 42.0),     // in range → passed through unchanged
+        ];
+        for &(input, expected) in cases {
+            assert_eq!(
+                motor.normalize_speed(input).unwrap(),
+                expected,
+                "normalize_speed({input}) should be {expected}"
+            );
+        }
     }
 
     #[test]
