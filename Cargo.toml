@@ -17,6 +17,9 @@ path = "src/bin/manual.rs"
 [dependencies]
 ndarray = "0.16"
 serde_json = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+tracing-appender = "0.2"
 
 [dev-dependencies]
 approx = "0.5"

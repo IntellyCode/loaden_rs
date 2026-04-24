@@ -1,3 +1,4 @@
+pub mod logs;
 pub mod core;
 pub mod guiding;
 pub mod hardware;
