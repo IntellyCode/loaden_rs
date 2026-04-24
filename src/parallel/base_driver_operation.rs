@@ -73,6 +73,32 @@ impl BaseDriverOperation {
         }
     }
 
+    /// Construct with a pre-built shared driver AND a pre-built shared queue.
+    ///
+    /// This constructor is used when two `BaseDriverOperation` instances must
+    /// share the same instruction channel:
+    ///   - One instance (wrapped in `Arc`) lives in the `Capabilities` map so
+    ///     that the `Executor` can push instructions via `InputSink::put`.
+    ///   - The other instance (owned by value) lives inside an `OperationRunner`
+    ///     so the worker thread can drain the queue and drive the motors.
+    ///
+    /// Because both share `Arc<InstructionQueue>`, a `put()` on the capabilities
+    /// entry is immediately visible to the runner's `run_loop`.
+    pub fn new_with_shared_state(
+        driver: Arc<Mutex<Box<dyn BaseDriverActions + Send>>>,
+        queue: Arc<InstructionQueue>,
+        name: impl Into<String>,
+    ) -> Self {
+        let name = name.into();
+        info!(name = %name, "BaseDriverOperation created (shared state)");
+        Self {
+            driver,
+            instruction_queue: queue,
+            current_instruction: Box::new(EmptyInstruction::new()),
+            name,
+        }
+    }
+
     /// Return a clone of the queue handle so callers can inject instructions.
     pub fn queue(&self) -> Arc<InstructionQueue> {
         Arc::clone(&self.instruction_queue)
