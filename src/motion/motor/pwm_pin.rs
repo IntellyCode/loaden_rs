@@ -12,8 +12,6 @@
 //! matches the Python semantics exactly (the channel object is re-derived
 //! on each call via the context's mutex).
 //!
-//! For the servo PCA bus the `bus` parameter selects `servo_pca` vs `pca`.
-//!
 //! # Design: `GpioDriver` wraps `Box<dyn Pwm>`
 //!
 //! `GpioDriver` owns the `Box<dyn Pwm>` returned by `HardwareContext::gpio`
@@ -56,7 +54,6 @@ impl GpioDriver {
 struct PcaDriver {
     ctx: Arc<HardwareContext>,
     channel: usize,
-    servo: bool, // true → use servo_pca bus, false → use pca bus
 }
 
 impl PcaDriver {
@@ -73,11 +70,7 @@ impl PcaDriver {
 
     fn change_duty_cycle(&self, speed: f64) {
         let value = Self::pct_to_u16(speed);
-        if self.servo {
-            self.ctx.servo_pca().channel_mut(self.channel).set_duty_cycle(value);
-        } else {
-            self.ctx.pca().channel_mut(self.channel).set_duty_cycle(value);
-        }
+        self.ctx.pca().channel_mut(self.channel).set_duty_cycle(value);
     }
 
     #[allow(clippy::unused_self)] // symmetric API with GpioDriver::stop
@@ -98,9 +91,6 @@ pub struct PwmPin {
 impl PwmPin {
     /// Construct a `PwmPin` for the given `source` (`"gpio"` or `"pca"`).
     ///
-    /// `bus` selects which PCA9685 to use: `"pca"` for the main bus,
-    /// `"servo_pca"` for the servo bus.
-    ///
     /// # Errors
     /// Returns [`MotorError::Configuration`] if `source` is not `"gpio"` or `"pca"`.
     ///
@@ -111,9 +101,8 @@ impl PwmPin {
         source: &str,
         pin: u32,
         frequency: u32,
-        bus: &str,
     ) -> Result<Self, crate::motion::motor::MotorError> {
-        debug!(source, pin, frequency, bus, "PwmPin ready");
+        debug!(source, pin, frequency, "PwmPin ready");
         let driver = match source {
             "gpio" => {
                 let pwm = hw.gpio.lock().expect("gpio mutex poisoned")
@@ -121,11 +110,9 @@ impl PwmPin {
                 Driver::Gpio(GpioDriver { pwm })
             }
             "pca" => {
-                let servo = bus == "servo_pca";
                 Driver::Pca(PcaDriver {
                     ctx: hw,
                     channel: pin as usize,
-                    servo,
                 })
             }
             other => {

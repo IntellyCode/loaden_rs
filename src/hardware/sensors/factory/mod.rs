@@ -1,13 +1,10 @@
 /// Sensor factory module.
 ///
-/// Exposes the three factory functions (`build_imu`, `build_microprocessor`,
-/// `build_motor_current`), the `build_sensor_group` dispatcher, and the shared
-/// `SensorError` type.
-mod imu;
+/// Exposes the factory functions (`build_microprocessor`, `build_motor_current`),
+/// the `build_sensor_group` dispatcher, and the shared `SensorError` type.
 mod microprocessor;
 mod motor_current;
 
-pub use imu::build_imu;
 pub use microprocessor::build_microprocessor;
 pub use motor_current::build_motor_current;
 
@@ -50,8 +47,6 @@ pub fn build_sensor_group(
     ctx: Arc<HardwareContext>,
 ) -> Result<Vec<Box<dyn Sensor>>, SensorError> {
     match key {
-        "imu" => build_imu(config, ctx)
-            .map(|v| v.into_iter().map(|s| Box::new(s) as Box<dyn Sensor>).collect()),
         "microprocessor" => build_microprocessor(config, ctx)
             .map(|v| v.into_iter().map(|s| Box::new(s) as Box<dyn Sensor>).collect()),
         "motor_current" => build_motor_current(config, ctx)

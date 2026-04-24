@@ -191,20 +191,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bno055"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "20ae371e0ae10daadee46116bcbf64ead594b5f83fb0e50f380eca3dcf5b853a"
-dependencies = [
- "bitflags",
- "byteorder",
- "embedded-hal",
- "mint",
- "num-derive",
- "num-traits",
-]
-
-[[package]]
 name = "built"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -888,7 +874,6 @@ version = "0.1.0"
 dependencies = [
  "ads1x1x",
  "approx",
- "bno055",
  "gilrs",
  "hailort-sys",
  "image",
@@ -1014,12 +999,6 @@ dependencies = [
  "adler2",
  "simd-adler32",
 ]
-
-[[package]]
-name = "mint"
-version = "0.5.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e53debba6bda7a793e5f99b8dacf19e626084f525f7829104ba9898f367d85ff"
 
 [[package]]
 name = "moxcms"

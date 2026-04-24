@@ -141,14 +141,12 @@ impl DCMotor {
             &self.pwm_source,
             self.rpwm_pin,
             self.frequency,
-            "pca",
         )?;
         let reverse = PwmPin::new(
             Arc::clone(&self.hardware_context),
             &self.pwm_source,
             self.lpwm_pin,
             self.frequency,
-            "pca",
         )?;
 
         forward.start(0.0);
@@ -347,7 +345,6 @@ mod tests {
                     reversed: None,
                 },
             ],
-            servos: vec![],
             busses: BusSchema {
                 dc_pwm_frequency: 1000,
                 dc_pwm_source: "pca".to_string(),
