@@ -1,6 +1,8 @@
 mod fake;
+pub mod intrinsics;
 
 pub use fake::FakeCamera;
+pub use intrinsics::{DistortionModel, Intrinsics};
 
 /// RealSense camera abstraction.
 ///
