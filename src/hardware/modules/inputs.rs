@@ -35,6 +35,7 @@ pub struct UnpluggedError;
 pub trait Gamepad: Send + Sync {
     /// Drain all pending events from the gamepad.
     ///
+    /// # Errors
     /// Returns `Err(UnpluggedError)` when the device has been disconnected.
     fn read(&mut self) -> Result<Vec<Event>, UnpluggedError>;
 }

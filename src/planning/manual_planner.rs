@@ -49,7 +49,7 @@ impl ManualPlanner {
     pub fn step(&self, snapshot: &HashMap<String, Option<f64>>) -> Intent {
         let mut intent: Intent = HashMap::new();
 
-        let instrs = self.base_instructions(snapshot);
+        let instrs = Self::base_instructions(snapshot);
         if !instrs.is_empty() {
             intent.insert(self.base_op_id.clone(), instrs);
         }
@@ -62,7 +62,6 @@ impl ManualPlanner {
     /// Mirrors `ManualPlanner._base_instructions`.
     #[allow(clippy::float_cmp)] // gamepad button values are exactly 0.0 or 1.0 (digital, not computed)
     fn base_instructions(
-        &self,
         snapshot: &HashMap<String, Option<f64>>,
     ) -> Vec<Box<dyn BaseDriverInstruction>> {
         let mut instructions: Vec<Box<dyn BaseDriverInstruction>> = Vec::new();

@@ -66,6 +66,7 @@ impl PcaDriver {
         (pct * 65535.0 / 100.0) as u16
     }
 
+    #[allow(clippy::unused_self)] // symmetric API with GpioDriver::start
     fn start(&self, _speed: f64) {
         debug!("Running start on a PCA9685 channel with no start method");
     }
@@ -79,6 +80,7 @@ impl PcaDriver {
         }
     }
 
+    #[allow(clippy::unused_self)] // symmetric API with GpioDriver::stop
     fn stop(&self) {
         debug!("Running stop on a PCA9685 channel with no stop method");
     }

@@ -84,7 +84,7 @@ impl InferenceModel for BatchedOnnxInferenceModel {
         }
 
         // Concatenate along the batch axis.
-        let views: Vec<_> = chunks.iter().map(|c| c.view()).collect();
+        let views: Vec<_> = chunks.iter().map(ndarray::ArrayBase::view).collect();
         ndarray::concatenate(Axis(0), &views)
             .map_err(|e| InferenceError::InvalidShape(e.to_string()))
     }

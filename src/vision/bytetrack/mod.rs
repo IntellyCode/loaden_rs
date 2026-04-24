@@ -67,6 +67,7 @@ impl BoundingBox {
 }
 
 /// `IoU` distance between two boxes: `1.0 - IoU`.
+#[allow(clippy::similar_names)] // inter_x1/inter_y1/inter_x2/inter_y2 are standard IoU variable names
 fn iou_distance(a: &BoundingBox, b: &BoundingBox) -> f32 {
     let inter_x1 = a.x1.max(b.x1);
     let inter_y1 = a.y1.max(b.y1);
@@ -136,7 +137,7 @@ impl KalmanFilter {
     pub fn initiate(meas: &SVector<f64, 4>) -> Self {
         let h = meas[3]; // height for noise scaling
 
-        let mean = SVector::<f64, 8>::from_column_slice(&[
+        let state_mean = SVector::<f64, 8>::from_column_slice(&[
             meas[0], meas[1], meas[2], meas[3], 0.0, 0.0, 0.0, 0.0,
         ]);
 
@@ -157,7 +158,7 @@ impl KalmanFilter {
             cov[(i, i)] = std_arr[i] * std_arr[i];
         }
 
-        KalmanFilter { mean, covariance: cov }
+        KalmanFilter { mean: state_mean, covariance: cov }
     }
 
     /// Prediction step: advance state by one time step.
@@ -210,6 +211,9 @@ impl KalmanFilter {
     }
 
     /// Update step: correct state with a new measurement `[cx, cy, a, h]`.
+    ///
+    /// # Panics
+    /// Panics if the projected covariance is not positive-definite (Cholesky fails).
     pub fn update(&mut self, meas: &SVector<f64, 4>) {
         let h_obs = observation_matrix();
         let (proj_mean, proj_cov) = self.project();

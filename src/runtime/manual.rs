@@ -50,7 +50,6 @@ use crate::parallel::{
     ControllerOperation,
     OperationRunner,
     Context,
-    EmptyContextError,
     Capabilities,
 };
 use crate::planning::ManualPlanner;
@@ -187,17 +186,14 @@ impl ManualRobot {
         let sleep_dur = Duration::from_secs_f64(self.config.sleep_time());
 
         loop {
-            let snapshot = match self.context.read() {
-                Ok(sig) => sig,
-                Err(EmptyContextError) => {
-                    // Context not yet written — wait briefly and retry.
-                    thread::sleep(Duration::from_millis(1));
-                    continue;
-                }
+            let Ok(snapshot) = self.context.read() else {
+                // Context not yet written — wait briefly and retry.
+                thread::sleep(Duration::from_millis(1));
+                continue;
             };
 
             // b_button non-zero → exit.
-            if snapshot.get_value("b_button").map(|v| v != 0.0).unwrap_or(false) {
+            if snapshot.get_value("b_button").is_some_and(|v| v != 0.0) {
                 info!("ManualRobot: b_button pressed, stopping");
                 break;
             }

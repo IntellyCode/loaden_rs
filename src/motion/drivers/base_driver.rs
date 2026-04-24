@@ -102,6 +102,7 @@ impl BaseDriver {
     /// Justified: `DCMotor::new` touches GPIO hardware; skipping it is the only
     /// way to test the arithmetic in isolation, exactly as the Python tests do.
     #[cfg(test)]
+    #[must_use]
     pub fn new_bare_for_test() -> Self {
         let mut current_speeds = HashMap::new();
         for name in WHEEL_ORDER {
@@ -160,6 +161,7 @@ impl BaseDriver {
     /// Set individual wheel speeds directly.
     ///
     /// Each speed is ramped and clamped before being applied.
+    #[allow(clippy::similar_names)] // fl_s/fr_s/bl_s/br_s are intentional wheel-speed acronyms
     pub fn set_speeds(&mut self, fl: f64, fr: f64, bl: f64, br: f64) {
         let fl_s = self.step_motor("fl_motor", fl);
         let fr_s = self.step_motor("fr_motor", fr);

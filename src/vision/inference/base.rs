@@ -18,6 +18,9 @@ pub enum InferenceError {
 /// Input tensors are always `u8` (raw pixel data); outputs are `f32` (logits, embeddings, etc.).
 pub trait InferenceModel {
     /// Run inference on an input tensor of any shape and return raw model outputs.
+    ///
+    /// # Errors
+    /// Returns [`InferenceError`] if inference fails or the model has been closed.
     fn infer(&mut self, input: &Array<u8, IxDyn>) -> Result<Array<f32, IxDyn>, InferenceError>;
 
     /// Release model resources.  Subsequent calls to `infer` return `Err(InferenceError::Closed)`.

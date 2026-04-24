@@ -29,6 +29,10 @@ impl OnnxInferenceModel {
     ///
     /// The session is created with default execution providers (CPU).  GPU / `TensorRT`
     /// providers can be enabled later via a feature-gated `with_execution_providers` call.
+    ///
+    /// # Errors
+    /// Returns [`InferenceError`] if the ONNX session cannot be created or the model
+    /// has no inputs or outputs.
     pub fn new(onnx_path: &Path) -> Result<Self, InferenceError> {
         let session = Session::builder()?.commit_from_file(onnx_path)?;
 

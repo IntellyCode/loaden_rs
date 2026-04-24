@@ -49,6 +49,9 @@ impl Controller {
     /// Initialise the controller using configured button mappings.
     ///
     /// Each entry in `config.controller()` becomes one [`Button`].
+    ///
+    /// # Errors
+    /// Returns [`ControllerError`] if the gamepad connection cannot be established.
     pub fn new(config: &Config, gamepad: Arc<Mutex<FakeGamepad>>) -> Result<Self, ControllerError> {
         let mut buttons = HashMap::new();
 
@@ -143,11 +146,11 @@ mod tests {
                 path: None,
                 default_level: crate::config::LoggingLevel::Info,
                 mode: "default".to_string(),
-                module_levels: Default::default(),
+                module_levels: HashMap::default(),
             },
             controller,
             sleep_time: 0.0,
-            sensors: Default::default(),
+            sensors: HashMap::default(),
             vision: None,
             autonomous_planner: None,
             autonomous_parameters: None,

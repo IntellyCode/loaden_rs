@@ -12,6 +12,9 @@ use super::SensorError;
 /// Build the IMU sensor list from `config` and `ctx`.
 ///
 /// Always returns a `Vec` containing a single `IMU` named `"IMU"`.
+///
+/// # Errors
+/// This function currently never errors; it always returns `Ok`.
 pub fn build_imu(
     _config: &Config,
     ctx: Arc<HardwareContext>,

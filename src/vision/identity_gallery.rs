@@ -44,6 +44,9 @@ impl IdentityGallery {
     ///
     /// `embeddings` has shape `(embedding_dim, N_detections)` and must be
     /// L2-normalised.  Returns a `Vec<usize>` of person ids in detection order.
+    ///
+    /// # Panics
+    /// Panics if `ndarray::concatenate` fails while extending `person_embeddings`.
     pub fn find(&mut self, embeddings: &Array2<f32>) -> Vec<usize> {
         let n_detections = embeddings.ncols();
         let mut ids: Vec<Option<usize>> = vec![None; n_detections];

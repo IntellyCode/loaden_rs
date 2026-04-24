@@ -52,8 +52,7 @@ impl Sensor for Microprocessor {
         let temp = components
             .iter()
             .next()
-            .map(|c| f64::from(c.temperature()))
-            .unwrap_or(0.0);
+            .map_or(0.0, |c| f64::from(c.temperature()));
 
         // Fan speed — sysinfo does not expose fan RPM in its public API;
         // default to 0.0 matching Python's fallback on macOS.
