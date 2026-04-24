@@ -248,6 +248,7 @@ impl AutonomousRobot {
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
+#[allow(clippy::float_cmp)] // tests compare z_human values passed through directly without computation
 mod tests {
     use super::*;
 

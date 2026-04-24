@@ -279,6 +279,7 @@ impl BaseDriverActions for BaseDriver {
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
+#[allow(clippy::float_cmp)] // motor speed tests compare against exact integer-valued literals (no accumulated FP error)
 mod tests {
     use super::*;
 

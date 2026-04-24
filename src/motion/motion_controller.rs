@@ -148,6 +148,7 @@ impl MotionController {
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
+#[allow(clippy::float_cmp)] // controller tests compare exact boundary/clamped values (no accumulated FP error)
 mod tests {
     use super::*;
     use crate::config::MotionControllerSchema;
