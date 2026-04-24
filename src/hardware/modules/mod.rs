@@ -9,6 +9,8 @@ mod gpio_rpi;
 mod hailo;
 mod inputs;
 mod pca;
+#[cfg(feature = "hardware-rpi")]
+mod pca_rpi;
 mod pyrealsense;
 mod sim_flag;
 mod st3215;
@@ -27,6 +29,8 @@ pub use gpio_rpi::{RpiGpio, RpiPwm};
 pub use hailo::*;
 pub use inputs::*;
 pub use pca::*;
+#[cfg(feature = "hardware-rpi")]
+pub use pca_rpi::{RpiPca9685, RpiPcaChannel};
 pub use pyrealsense::*;
 pub use sim_flag::*;
 pub use st3215::*;
