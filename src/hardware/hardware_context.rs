@@ -69,7 +69,7 @@ impl HardwareContext {
     /// Acquire the servo PCA9685 bus (key `"servo_pca"` in Python).
     ///
     /// # Panics
-    /// Panics if the servo_pca mutex is poisoned.
+    /// Panics if the `servo_pca` mutex is poisoned.
     pub fn servo_pca(&self) -> MutexGuard<'_, Box<dyn Pca9685>> {
         self.servo_pca.lock().expect("servo_pca mutex poisoned")
     }

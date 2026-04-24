@@ -294,7 +294,7 @@ impl VisionOperation {
             track_ids.iter().map(|&tid| p.active_tracks.person_for(tid)).collect();
 
         // If any track is new, force a ReID run.
-        if person_ids.iter().any(|pid| pid.is_none()) {
+        if person_ids.iter().any(Option::is_none) {
             *frame_index = 0;
         }
 
@@ -391,6 +391,7 @@ impl VisionOperation {
 
     /// Run one iteration of the real vision pipeline.
     fn run_real(&mut self, p: &mut RealPipeline) {
+        use crate::processing::DataProcessor;
         // 1. Read frames from camera.
         let (color_frame, depth_frame): (ColorFrame, DepthFrame) = {
             let mut cam = self.hw.camera();
@@ -429,7 +430,6 @@ impl VisionOperation {
         }
 
         // 6. Filter by class / confidence (FindClass uses DataProcessor trait).
-        use crate::processing::DataProcessor;
         let mut filtered: Array2<f32> = p.find_class.process(det_per_class.as_slice());
 
         // 7. Reverse letterbox transform (modifies filtered in place).

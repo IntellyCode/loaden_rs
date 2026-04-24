@@ -52,6 +52,7 @@ impl OperationRunner {
 
     /// Spawn a thread that runs `op`, transitioning through the lifecycle states.
     ///
+    /// # Panics
     /// Panics if called when a thread is already running.
     pub fn start<O: Operation>(&mut self, mut op: O) {
         assert!(
@@ -184,7 +185,7 @@ mod tests {
             self.n += 1;
             self.n < 5
         }
-        fn name(&self) -> &str {
+        fn name(&self) -> &'static str {
             "count"
         }
     }
@@ -205,7 +206,7 @@ mod tests {
             fn run_loop(&mut self) -> bool {
                 true
             }
-            fn name(&self) -> &str {
+            fn name(&self) -> &'static str {
                 "infinite"
             }
         }
@@ -223,9 +224,6 @@ mod tests {
         use std::sync::atomic::{AtomicBool, Ordering};
         use std::sync::Arc as StdArc;
 
-        let flag = StdArc::new(AtomicBool::new(false));
-        let flag_clone = StdArc::clone(&flag);
-
         struct SetupOp {
             flag: StdArc<AtomicBool>,
         }
@@ -236,10 +234,13 @@ mod tests {
             fn run_loop(&mut self) -> bool {
                 false
             }
-            fn name(&self) -> &str {
+            fn name(&self) -> &'static str {
                 "setup"
             }
         }
+
+        let flag = StdArc::new(AtomicBool::new(false));
+        let flag_clone = StdArc::clone(&flag);
 
         let mut runner =
             OperationRunner::new("setup".into(), Duration::from_millis(1), false);

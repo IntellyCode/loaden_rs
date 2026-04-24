@@ -62,7 +62,7 @@ impl ControllerOperation {
     fn poll(&mut self) -> (bool, Option<ControllerSignal>) {
         match self.controller.update() {
             Ok(signal) => {
-                let stop = signal.get_value("b_button").map(|v| v != 0.0).unwrap_or(false);
+                let stop = signal.get_value("b_button").is_some_and(|v| v != 0.0);
                 (!stop, Some(signal))
             }
             Err(e) => {
@@ -91,7 +91,7 @@ impl Operation for ControllerOperation {
         cont
     }
 
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "ControllerOperation"
     }
 }
@@ -103,6 +103,7 @@ impl Operation for ControllerOperation {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
     use std::sync::{Arc, Mutex};
     use crate::config::{
         BusSchema, ControllerEntrySchema, LoggingSchema, MotorSchema, RobotConfigSchema,
@@ -132,7 +133,7 @@ mod tests {
                 path: None,
                 default_level: crate::config::LoggingLevel::Info,
                 mode: "default".to_string(),
-                module_levels: Default::default(),
+                module_levels: HashMap::default(),
             },
             controller: vec![
                 ControllerEntrySchema {
@@ -145,7 +146,7 @@ mod tests {
                 },
             ],
             sleep_time: 0.0,
-            sensors: Default::default(),
+            sensors: HashMap::default(),
             vision: None,
             autonomous_planner: None,
             autonomous_parameters: None,

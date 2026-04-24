@@ -112,7 +112,7 @@ impl Operation for SensorOperation {
         cont
     }
 
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "SensorOperation"
     }
 }

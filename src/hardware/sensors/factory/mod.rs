@@ -40,6 +40,10 @@ pub enum SensorError {
 ///
 /// In Rust we replace dynamic import resolution with a static `match`.
 /// Returns a `Vec<Box<dyn Sensor>>` so all groups have the same erased type.
+///
+/// # Errors
+/// Returns [`SensorError::UnknownKey`] if `key` is not a recognised sensor group, or
+/// propagates errors from the underlying factory function.
 pub fn build_sensor_group(
     key: &str,
     config: &Config,

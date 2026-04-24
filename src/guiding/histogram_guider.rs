@@ -68,7 +68,7 @@ impl HistogramGuider {
 
         // Clip to [0, intrinsics.width].
         let width_i = intrinsics.width as i32;
-        for v in depth_bin_boundaries.iter_mut() {
+        for v in &mut depth_bin_boundaries {
             *v = (*v).max(0).min(width_i);
         }
 
@@ -128,7 +128,7 @@ impl HistogramGuider {
         // Subtract the minimum so the emptiest bin is 0.
         let min_val = sums.iter().copied().fold(f32::INFINITY, f32::min);
         let min_val = if min_val.is_infinite() { 0.0 } else { min_val };
-        for v in sums.iter_mut() {
+        for v in &mut sums {
             *v -= min_val;
         }
 
@@ -139,6 +139,10 @@ impl HistogramGuider {
     ///
     /// Mirrors Python's `np.searchsorted(boundaries, x, "right") - 1` clamped
     /// to 0, then `np.flatnonzero` + argmin with last-wins tie-break.
+    ///
+    /// # Panics
+    /// Panics if `empty_bins` is empty (i.e., no histogram bins are below the
+    /// occupancy threshold).
     pub fn update_min_bin(&mut self, x_human: i32) {
         // searchsorted(boundaries, x_human, "right") - 1, clamped to 0.
         // "right" means the insertion point is after any equal values.

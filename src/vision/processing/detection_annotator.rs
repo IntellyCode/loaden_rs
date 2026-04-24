@@ -50,6 +50,9 @@ impl DetectionAnnotator {
     /// `track` must be at least 5 elements: `[y1, x1, y2, x2, track_id, ...]`
     /// in pixel coordinates (matching the Python layout).
     ///
+    /// # Panics
+    /// Panics if `track.len() < 5`.
+    ///
     /// # Text labels omitted
     /// See the struct-level documentation for why `putText` is not ported here.
     pub fn process(&self, frame: &mut RgbImage, track: &[f32]) {

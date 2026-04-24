@@ -28,6 +28,7 @@ use tracing_subscriber::prelude::*;
 /// - `WARNING`  (loguru alias)  → `WARN`
 /// # Panics
 /// Panics if `path` is `Some` and the log directory cannot be created.
+#[allow(clippy::implicit_hasher)] // API takes &HashMap; generalizing breaks None inference at call sites
 pub fn setup_logging(
     path: Option<&Path>,
     level: &str,
@@ -95,7 +96,6 @@ pub fn var(name: &str, value: &str) {
 /// Normalise Python/loguru level names to tracing-compatible strings.
 fn normalise_level(level: &str) -> &str {
     match level.to_uppercase().as_str() {
-        "SUCCESS" | "INFO" => "info",
         "CRITICAL" | "ERROR" => "error",
         "WARNING" | "WARN" => "warn",
         "DEBUG" => "debug",

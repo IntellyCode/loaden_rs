@@ -217,7 +217,8 @@ impl DCMotor {
 
     /// Normalize `speed` into −100..100.
     ///
-    /// Returns [`MotorError::Configuration`] if the value is not a valid f64.
+    /// # Errors
+    /// Returns [`MotorError::Configuration`] if `speed` is NaN or infinite.
     pub fn normalize_speed(&self, speed: f64) -> Result<f64, MotorError> {
         if speed.is_nan() || speed.is_infinite() {
             return Err(MotorError::Configuration("Speed must be numeric.".to_string()));
@@ -232,6 +233,9 @@ impl DCMotor {
     /// Stop PWM channels and release configured GPIO pins.
     ///
     /// Mirrors `DCMotor._cleanup()`.
+    ///
+    /// # Panics
+    /// Panics if the GPIO mutex is poisoned.
     pub fn cleanup(&mut self) {
         if !self.setup_complete {
             return;
