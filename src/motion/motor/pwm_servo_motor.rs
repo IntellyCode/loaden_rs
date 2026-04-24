@@ -1,11 +1,11 @@
-/// Config-driven PWM servo motor controller.
-///
-/// DEPRECATED — currently unused in production but still tested and referenced
-/// from the drivers module.  Ported faithfully from
-/// `robot/motion/motor/pwm_servo_motor.py`.
-///
-/// The lifecycle guard is duplicated inline (same as `DCMotor`) per the
-/// orchestrator's preference.
+//! Config-driven PWM servo motor controller.
+//!
+//! DEPRECATED — currently unused in production but still tested and referenced
+//! from the drivers module.  Ported faithfully from
+//! `robot/motion/motor/pwm_servo_motor.py`.
+//!
+//! The lifecycle guard is duplicated inline (same as `DCMotor`) per the
+//! orchestrator's preference.
 
 use std::sync::Arc;
 

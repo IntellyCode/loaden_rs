@@ -1,19 +1,19 @@
-/// Capabilities map — maps component IDs to their input operations.
-///
-/// Mirrors `robot/parallel/capabilities.py`:
-///
-/// ```python
-/// from .input_operation import InputOperation
-/// Capabilities = dict[int | str, InputOperation]
-/// ```
-///
-/// In Rust we use `Arc<BaseDriverOperation>` as the concrete type rather than
-/// a trait object, because `BaseDriverOperation` is the only concrete input
-/// operation in the runtime path.  Using the concrete type avoids the overhead
-/// of an extra trait-object indirection and keeps downcasts unnecessary.
-///
-/// Keys are `String` (Python's `int | str` union becomes `String` for simplicity
-/// — callers use `"0"`, `"1"` etc. when integer IDs are needed).
+//! Capabilities map — maps component IDs to their input operations.
+//!
+//! Mirrors `robot/parallel/capabilities.py`:
+//!
+//! ```python
+//! from .input_operation import InputOperation
+//! Capabilities = dict[int | str, InputOperation]
+//! ```
+//!
+//! In Rust we use `Arc<BaseDriverOperation>` as the concrete type rather than
+//! a trait object, because `BaseDriverOperation` is the only concrete input
+//! operation in the runtime path.  Using the concrete type avoids the overhead
+//! of an extra trait-object indirection and keeps downcasts unnecessary.
+//!
+//! Keys are `String` (Python's `int | str` union becomes `String` for simplicity
+//! — callers use `"0"`, `"1"` etc. when integer IDs are needed).
 
 use std::collections::HashMap;
 use std::sync::Arc;

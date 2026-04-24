@@ -1,6 +1,6 @@
 /// Distortion model used by the camera.
 ///
-/// Matches the models exposed by the Intel RealSense SDK.
+/// Matches the models exposed by the Intel `RealSense` SDK.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum DistortionModel {
     None,

@@ -1,26 +1,26 @@
-/// AutonomousRobot — wires vision tracking into the autonomous planner and base driver.
-///
-/// Mirrors `robot/runtime/autonomous.py`.
-///
-/// # Omissions / differences from Python
-///
-/// - **`input()` prompt skipped**: Python asked "Should I start (Y/N):" before
-///   entering the loop.  Rust starts immediately.  A comment marks where that
-///   prompt would go.
-///
-/// - **Ctrl+C / SIGINT handling**: Python caught `KeyboardInterrupt` to shut
-///   down gracefully.  The Rust port has no signal handler — the process
-///   terminates naturally (OS kills it).  A `ctrlc` crate hook should be added
-///   in a follow-up batch.
-///
-/// # Threading
-///
-/// Two background threads are started:
-///   - `VisionOperation`   — writes empty track maps (stub; real pipeline later).
-///   - `BaseDriverOperation` — drains the instruction queue and drives motors.
-///
-/// The main thread runs the control loop: read tracks → select target →
-/// plan → execute → sleep.
+//! `AutonomousRobot` — wires vision tracking into the autonomous planner and base driver.
+//!
+//! Mirrors `robot/runtime/autonomous.py`.
+//!
+//! # Omissions / differences from Python
+//!
+//! - **`input()` prompt skipped**: Python asked "Should I start (Y/N):" before
+//!   entering the loop.  Rust starts immediately.  A comment marks where that
+//!   prompt would go.
+//!
+//! - **Ctrl+C / SIGINT handling**: Python caught `KeyboardInterrupt` to shut
+//!   down gracefully.  The Rust port has no signal handler — the process
+//!   terminates naturally (OS kills it).  A `ctrlc` crate hook should be added
+//!   in a follow-up batch.
+//!
+//! # Threading
+//!
+//! Two background threads are started:
+//!   - `VisionOperation`   — writes empty track maps (stub; real pipeline later).
+//!   - `BaseDriverOperation` — drains the instruction queue and drives motors.
+//!
+//! The main thread runs the control loop: read tracks → select target →
+//! plan → execute → sleep.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -34,13 +34,13 @@ use crate::hardware::HardwareContext;
 use crate::instructions::{BaseDriverActions, InstructionQueue};
 use crate::motion::drivers::BaseDriver;
 use crate::parallel::{
-    base_driver_operation::BaseDriverOperation,
+    BaseDriverOperation,
+    Capabilities,
     Context, EmptyContextError, OperationRunner, VisionOperation,
 };
 use crate::planning::{AutonomousParams, AutonomousPlanner};
 use crate::processing::HumanGuideWorldPoints;
 use crate::runtime::executor::Executor;
-use crate::parallel::capabilities::Capabilities;
 use crate::instructions::base_driver::Stop;
 
 /// Wires sensor, driver, and vision operations for autonomous person tracking.
@@ -219,10 +219,10 @@ impl AutonomousRobot {
     ///
     /// Behaviour (corrects a Python bug where empty tracks returned `{}` instead
     /// of `None`):
-    ///   - Empty tracks → `None` (target_id is left unchanged).
-    ///   - target_id set → `tracks.get(&target_id).cloned()` (may be `None` if
+    ///   - Empty tracks → `None` (`target_id` is left unchanged).
+    ///   - `target_id` set → `tracks.get(&target_id).cloned()` (may be `None` if
     ///     that person disappeared).
-    ///   - target_id None → select `min(tracks.keys())`, return that snapshot.
+    ///   - `target_id` None → select `min(tracks.keys())`, return that snapshot.
     fn target_snapshot(
         &mut self,
         tracks: &HashMap<i32, HumanGuideWorldPoints>,
@@ -262,7 +262,7 @@ mod tests {
         }
     }
 
-    /// Helper: build a minimal AutonomousRobot with only the fields needed for
+    /// Helper: build a minimal `AutonomousRobot` with only the fields needed for
     /// `target_snapshot` tests, bypassing the full hardware init.
     ///
     /// We test `target_snapshot` in isolation via a thin wrapper that mirrors

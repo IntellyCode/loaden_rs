@@ -1,11 +1,11 @@
-/// Base-driver–specific instructions.
-///
-/// Mirrors `robot/instructions/base_driver/` (rotate, strafe, straight, stop,
-/// set_speeds).  Each struct holds the speed field(s) and a private
-/// `was_executed` bool that flips to `true` on the first `execute` call.
-///
-/// All five instructions implement [`crate::instructions::BaseDriverInstruction`]
-/// and target [`crate::instructions::BaseDriverActions`].
+//! Base-driver–specific instructions.
+//!
+//! Mirrors `robot/instructions/base_driver/` (rotate, strafe, straight, stop,
+//! set_speeds).  Each struct holds the speed field(s) and a private
+//! `was_executed` bool that flips to `true` on the first `execute` call.
+//!
+//! All five instructions implement [`crate::instructions::BaseDriverInstruction`]
+//! and target [`crate::instructions::BaseDriverActions`].
 
 use crate::instructions::{BaseDriverActions, BaseDriverInstruction};
 

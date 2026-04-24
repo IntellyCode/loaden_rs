@@ -1,24 +1,24 @@
-/// PWM abstraction over GPIO pins and PCA9685 channels.
-///
-/// Mirrors `robot/motion/motor/pwm_pin.py`.
-///
-/// # Design: PcaDriver holds `Arc<HardwareContext>` + channel index
-///
-/// Python's `PcaDriver` stored `pca.channels[channel]` directly after
-/// acquiring the bus once in the constructor.  In Rust, `HardwareContext`
-/// wraps each bus in a `Mutex`, so we cannot hold onto a borrowed channel
-/// across calls.  Instead `PcaDriver` stores an `Arc<HardwareContext>` and
-/// the channel index, and re-acquires the lock on every method call.  This
-/// matches the Python semantics exactly (the channel object is re-derived
-/// on each call via the context's mutex).
-///
-/// For the servo PCA bus the `bus` parameter selects `servo_pca` vs `pca`.
-///
-/// # Design: GpioDriver wraps `Box<dyn Pwm>`
-///
-/// `GpioDriver` owns the `Box<dyn Pwm>` returned by `HardwareContext::gpio`
-/// → `Gpio::pwm(pin, frequency)`.  The GPIO Arc is not stored; only the PWM
-/// object itself is kept.
+//! PWM abstraction over GPIO pins and PCA9685 channels.
+//!
+//! Mirrors `robot/motion/motor/pwm_pin.py`.
+//!
+//! # Design: `PcaDriver` holds `Arc<HardwareContext>` + channel index
+//!
+//! Python's `PcaDriver` stored `pca.channels[channel]` directly after
+//! acquiring the bus once in the constructor.  In Rust, `HardwareContext`
+//! wraps each bus in a `Mutex`, so we cannot hold onto a borrowed channel
+//! across calls.  Instead `PcaDriver` stores an `Arc<HardwareContext>` and
+//! the channel index, and re-acquires the lock on every method call.  This
+//! matches the Python semantics exactly (the channel object is re-derived
+//! on each call via the context's mutex).
+//!
+//! For the servo PCA bus the `bus` parameter selects `servo_pca` vs `pca`.
+//!
+//! # Design: `GpioDriver` wraps `Box<dyn Pwm>`
+//!
+//! `GpioDriver` owns the `Box<dyn Pwm>` returned by `HardwareContext::gpio`
+//! → `Gpio::pwm(pin, frequency)`.  The GPIO Arc is not stored; only the PWM
+//! object itself is kept.
 
 use std::sync::Arc;
 

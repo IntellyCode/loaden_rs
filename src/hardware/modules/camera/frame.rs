@@ -43,7 +43,7 @@ impl ColorFrame {
     }
 }
 
-/// A depth frame: shape `(height, width)`, element type `u16` (mm units, like RealSense).
+/// A depth frame: shape `(height, width)`, element type `u16` (mm units, like `RealSense`).
 ///
 /// When depth data is needed as `f32` (e.g. for `NumpyFrame`-based paths),
 /// convert at the boundary with `depth_frame.data.mapv(|v| v as f32)`.

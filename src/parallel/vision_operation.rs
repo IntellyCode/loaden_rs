@@ -1,4 +1,4 @@
-/// Real VisionOperation — camera → letterbox → YOLO inference → ByteTrack → ReID → depth.
+/// Real `VisionOperation` — camera → letterbox → YOLO inference → `ByteTrack` → `ReID` → depth.
 ///
 /// Mirrors `robot/parallel/vision_operation.py`.
 ///
@@ -15,7 +15,7 @@
 /// The ONNX YOLO model is expected to produce a tensor of shape
 /// `(num_classes, max_det, 5)` where columns are `[y1, x1, y2, x2, conf]`
 /// (normalised to `[0,1]`).  This matches the Hailo output format used by the
-/// Python reference.  VisionOperation reshapes the raw IxDyn tensor into
+/// Python reference.  `VisionOperation` reshapes the raw `IxDyn` tensor into
 /// `Vec<Array2<f32>>` for `FindClass`.
 ///
 /// # TODO
@@ -77,7 +77,7 @@ struct RealPipeline {
     active_tracks: PersonTrackMap,
     vision_processor: VisionProcessor,
     reid_refresh_interval: u32,
-    /// Embedding dimensionality expected from OSNet.  512 is the OSNet default.
+    /// Embedding dimensionality expected from `OSNet`.  512 is the `OSNet` default.
     embedding_dim: usize,
 }
 
@@ -285,8 +285,8 @@ impl VisionOperation {
     ///
     /// For each track, look up its stable person ID.  If any track is new
     /// (no person ID assigned yet), reset `frame_index` to 0 to force a
-    /// ReID run this frame.  On frame_index != 0, return cached IDs.
-    /// On frame_index == 0, run OSNet → embeddings → L2-normalize → assign via gallery.
+    /// `ReID` run this frame.  On `frame_index` != 0, return cached IDs.
+    /// On `frame_index` == 0, run `OSNet` → embeddings → L2-normalize → assign via gallery.
     fn person_ids_for_tracks(
         p: &mut RealPipeline,
         frame_index: &mut u32,
@@ -499,14 +499,14 @@ impl VisionOperation {
     }
 }
 
-/// Convert DepthFrame to NumpyFrame and run VisionProcessor.
+/// Convert `DepthFrame` to `NumpyFrame` and run `VisionProcessor`.
 ///
-/// VisionProcessor expects:
-///   - `depth_frame: &NumpyFrame`  (f32 Array2)
-///   - `tracks: &Array2<f32>` with columns [y1, x1, y2, x2, person_id, ...]
+/// `VisionProcessor` expects:
+///   - `depth_frame: &NumpyFrame`  (f32 `Array2`)
+///   - `tracks: &Array2<f32>` with columns [`y1`, `x1`, `y2`, `x2`, `person_id`, ...]
 ///
-/// ByteTrack output is [x1, y1, x2, y2, track_id, score, class_id].
-/// We need to reorder to [y1, x1, y2, x2, person_id] for VisionProcessor.
+/// `ByteTrack` output is [`x1`, `y1`, `x2`, `y2`, `track_id`, `score`, `class_id`].
+/// We need to reorder to [`y1`, `x1`, `y2`, `x2`, `person_id`] for `VisionProcessor`.
 fn run_vision_processor(
     vp: &mut VisionProcessor,
     depth_frame: &DepthFrame,
@@ -538,7 +538,7 @@ fn run_vision_processor(
 // ---------------------------------------------------------------------------
 
 impl Default for VisionOperation {
-    /// Construct a VisionOperation with no config — runs in stub mode.
+    /// Construct a `VisionOperation` with no config — runs in stub mode.
     fn default() -> Self {
         Self {
             context: Arc::new(Context::new()),
@@ -579,7 +579,7 @@ impl Operation for VisionOperation {
 mod tests {
     use super::*;
 
-    /// Smoke test: VisionOperation in stub mode publishes an empty HashMap.
+    /// Smoke test: `VisionOperation` in stub mode publishes an empty `HashMap`.
     #[test]
     fn test_vision_operation_stub_publishes_empty_tracks() {
         let hw = Arc::new(HardwareContext::new());

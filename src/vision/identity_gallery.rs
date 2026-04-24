@@ -27,7 +27,7 @@ impl IdentityGallery {
     /// * `similarity_threshold` – minimum cosine similarity to match a
     ///   detection to a known person.
     /// * `embedding_alpha` – EMA smoothing factor applied on every match.
-    /// * `embedding_dim` – dimensionality of the ReID embeddings (default 512
+    /// * `embedding_dim` – dimensionality of the `ReID` embeddings (default 512
     ///   in Python; callers must supply it explicitly here).
     pub fn new(similarity_threshold: f32, embedding_alpha: f32, embedding_dim: usize) -> Self {
         Self {
@@ -184,7 +184,7 @@ mod tests {
 
     const DIM: usize = 512;
 
-    /// Return the first standard basis vector e_i as a (DIM,) unit vector.
+    /// Return the first standard basis vector `e_i` as a (`DIM`,) unit vector.
     fn basis(i: usize) -> Array1<f32> {
         let mut v = Array1::zeros(DIM);
         v[i] = 1.0;

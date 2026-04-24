@@ -1,23 +1,23 @@
-/// Four-wheel mecanum base driver.
-///
-/// Mirrors `robot/motion/drivers/base_driver.py` and
-/// `robot/motion/drivers/driver.py`.
-///
-/// # Design
-///
-/// The Python `Driver` abstract base class is folded directly into `BaseDriver`
-/// because there is only one concrete driver in the runtime path.  The
-/// `arm_driver` is deprecated/dead code and is not ported.
-///
-/// `BaseDriver` implements [`crate::instructions::BaseDriverActions`] so it can
-/// receive typed instructions from the instruction queue without any runtime
-/// downcast.
-///
-/// # Thread safety
-///
-/// `BaseDriver` is not `Sync` and is intended to be owned by a single worker
-/// thread (the motion loop).  The instruction queue is `Arc<InstructionQueue>`
-/// and is shared, so no locking on the driver side is required.
+//! Four-wheel mecanum base driver.
+//!
+//! Mirrors `robot/motion/drivers/base_driver.py` and
+//! `robot/motion/drivers/driver.py`.
+//!
+//! # Design
+//!
+//! The Python `Driver` abstract base class is folded directly into `BaseDriver`
+//! because there is only one concrete driver in the runtime path.  The
+//! `arm_driver` is deprecated/dead code and is not ported.
+//!
+//! `BaseDriver` implements [`crate::instructions::BaseDriverActions`] so it can
+//! receive typed instructions from the instruction queue without any runtime
+//! downcast.
+//!
+//! # Thread safety
+//!
+//! `BaseDriver` is not `Sync` and is intended to be owned by a single worker
+//! thread (the motion loop).  The instruction queue is `Arc<InstructionQueue>`
+//! and is shared, so no locking on the driver side is required.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -282,7 +282,7 @@ impl BaseDriverActions for BaseDriver {
 mod tests {
     use super::*;
 
-    /// Number of steps to ramp from 0 to 100 at SPEED_STEP per call.
+    /// Number of steps to ramp from 0 to 100 at `SPEED_STEP` per call.
     ///
     /// Mirrors Python's `STEPS = math.ceil(100 / BaseDriver.SPEED_STEP)`.
     fn steps() -> usize {

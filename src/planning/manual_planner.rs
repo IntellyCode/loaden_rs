@@ -1,15 +1,15 @@
-/// ManualPlanner — maps controller snapshot values to base-driver instructions.
-///
-/// Mirrors `robot/planning/manual_planner.py`.
-///
-/// # Design notes
-///
-/// The Python planner accepted a `Capabilities` map and searched it for the
-/// `BaseDriverOperation` entry by matching on `cls.name == "BaseDriverOperation"`.
-/// In Rust, rather than depending on `Capabilities` at construction time we
-/// accept the already-resolved operation ID directly (`base_op_id: String`).
-/// The caller (ManualRobot) performs the one-time lookup; tests trivially pass
-/// `"0"` without needing a real `HardwareContext`.
+//! `ManualPlanner` — maps controller snapshot values to base-driver instructions.
+//!
+//! Mirrors `robot/planning/manual_planner.py`.
+//!
+//! # Design notes
+//!
+//! The Python planner accepted a `Capabilities` map and searched it for the
+//! `BaseDriverOperation` entry by matching on `cls.name == "BaseDriverOperation"`.
+//! In Rust, rather than depending on `Capabilities` at construction time we
+//! accept the already-resolved operation ID directly (`base_op_id: String`).
+//! The caller (`ManualRobot`) performs the one-time lookup; tests trivially pass
+//! `"0"` without needing a real `HardwareContext`.
 
 use std::collections::HashMap;
 

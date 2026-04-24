@@ -5,7 +5,7 @@ use ndarray::{Array, Axis, IxDyn};
 use super::base::{InferenceError, InferenceModel};
 use super::onnx::OnnxInferenceModel;
 
-/// A batched ONNX inference model for ReID / OSNet-style models.
+/// A batched ONNX inference model for `ReID` / `OSNet`-style models.
 ///
 /// Mirrors `BatchedHailoInferenceModel` from `robot/vision/inference/osnet.py` but uses
 /// `OnnxInferenceModel` as its backend instead of Hailo bindings.
@@ -22,7 +22,7 @@ use super::onnx::OnnxInferenceModel;
 ///
 /// # Output shape
 ///
-/// Determined by the underlying ONNX model; typically `(N, embedding_dim)` for ReID.
+/// Determined by the underlying ONNX model; typically `(N, embedding_dim)` for `ReID`.
 pub struct BatchedOnnxInferenceModel {
     inner: OnnxInferenceModel,
     max_batch: usize,

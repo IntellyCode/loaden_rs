@@ -16,7 +16,7 @@ use super::base::{InferenceError, InferenceModel};
 /// normalise internally or expect float inputs at the ONNX level.
 ///
 /// Outputs are always returned as `f32` dynamic arrays.  Callers (YOLO post-processor,
-/// ReID gallery, etc.) are responsible for interpreting the raw logit/embedding data.
+/// `ReID` gallery, etc.) are responsible for interpreting the raw logit/embedding data.
 pub struct OnnxInferenceModel {
     session: Session,
     input_name: String,
@@ -27,7 +27,7 @@ pub struct OnnxInferenceModel {
 impl OnnxInferenceModel {
     /// Load an ONNX model from `onnx_path` and prepare it for inference.
     ///
-    /// The session is created with default execution providers (CPU).  GPU / TensorRT
+    /// The session is created with default execution providers (CPU).  GPU / `TensorRT`
     /// providers can be enabled later via a feature-gated `with_execution_providers` call.
     pub fn new(onnx_path: &Path) -> Result<Self, InferenceError> {
         let session = Session::builder()?.commit_from_file(onnx_path)?;

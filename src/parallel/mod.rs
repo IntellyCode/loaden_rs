@@ -1,12 +1,12 @@
 mod status;
 mod context;
 mod operation;
-pub mod input_operation;
-pub mod base_driver_operation;
-pub mod controller_operation;
-pub mod sensor_operation;
-pub mod capabilities;
-pub mod vision_operation;
+mod input_operation;
+mod base_driver_operation;
+mod controller_operation;
+mod sensor_operation;
+mod capabilities;
+mod vision_operation;
 
 pub use status::{ThreadState, ThreadStatus};
 pub use context::{Context, EmptyContextError};

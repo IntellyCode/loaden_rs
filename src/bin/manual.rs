@@ -1,24 +1,24 @@
-/// Manual teleoperation binary entry point.
-///
-/// Mirrors `entrypoints/manual.py`.
-///
-/// # Config path
-///
-/// The config is loaded from `robot/config.json` relative to the *current
-/// working directory*.  Run this binary from the crate root:
-///
-/// ```text
-/// cargo run --bin manual
-/// ```
-///
-/// If you need a custom path, modify `config_path` below or pass it via an
-/// environment variable in a future enhancement.
-///
-/// # Gamepad / hardware
-///
-/// Without a real gamepad connected, `ControllerOperation::run_loop` will
-/// block waiting for events.  The binary will appear to hang — this is
-/// expected.  Attach a gamepad (or inject `FakeGamepad` events) before running.
+//! Manual teleoperation binary entry point.
+//!
+//! Mirrors `entrypoints/manual.py`.
+//!
+//! # Config path
+//!
+//! The config is loaded from `robot/config.json` relative to the *current
+//! working directory*.  Run this binary from the crate root:
+//!
+//! ```text
+//! cargo run --bin manual
+//! ```
+//!
+//! If you need a custom path, modify `config_path` below or pass it via an
+//! environment variable in a future enhancement.
+//!
+//! # Gamepad / hardware
+//!
+//! Without a real gamepad connected, `ControllerOperation::run_loop` will
+//! block waiting for events.  The binary will appear to hang — this is
+//! expected.  Attach a gamepad (or inject `FakeGamepad` events) before running.
 
 use std::path::PathBuf;
 

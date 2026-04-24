@@ -6,10 +6,10 @@ pub use fake::FakeCamera;
 pub use frame::{ColorFrame, DepthFrame, NumpyFrame};
 pub use intrinsics::{DistortionModel, Intrinsics};
 
-/// RealSense camera abstraction.
+/// `RealSense` camera abstraction.
 ///
 /// Mirrors `Camera` (ABC) from `robot/hardware/modules/camera/base.py`.
-/// Real RealSense and OpenCV impls are feature-gated and not yet ported.
+/// Real `RealSense` and `OpenCV` impls are feature-gated and not yet ported.
 pub trait Camera: Send + Sync {
     /// Configure the camera parameters before opening the device.
     fn setup(&mut self, device: &str, width: u32, height: u32, fps: u32);

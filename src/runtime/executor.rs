@@ -1,17 +1,17 @@
-/// Executor — dispatches a planning `Intent` to the robot's capabilities.
-///
-/// Mirrors `robot/runtime/executor.py`.
-///
-/// The `Executor` holds a reference to the `Capabilities` map and validates
-/// that every operation ID in the incoming intent is known before dispatching
-/// instructions.
+//! Executor — dispatches a planning `Intent` to the robot's capabilities.
+//!
+//! Mirrors `robot/runtime/executor.py`.
+//!
+//! The `Executor` holds a reference to the `Capabilities` map and validates
+//! that every operation ID in the incoming intent is known before dispatching
+//! instructions.
 
 use std::collections::HashSet;
 
 use thiserror::Error;
 
-use crate::parallel::capabilities::Capabilities;
-use crate::parallel::input_operation::InputSink;
+use crate::parallel::Capabilities;
+use crate::parallel::InputSink;
 use crate::planning::Intent;
 
 /// Errors that can arise during intent execution.
@@ -70,7 +70,7 @@ mod tests {
     use super::*;
     use crate::instructions::base_driver::Straight;
     use crate::instructions::BaseDriverActions;
-    use crate::parallel::base_driver_operation::BaseDriverOperation;
+    use crate::parallel::BaseDriverOperation;
     use std::sync::Arc;
 
     struct NullDriver;

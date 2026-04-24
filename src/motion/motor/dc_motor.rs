@@ -1,17 +1,17 @@
-/// GPIO-backed DC motor implementation.
-///
-/// Mirrors `robot/motion/motor/dc_motor.py`.
-///
-/// Each `DCMotor` has two PWM outputs (`rpwm` / `lpwm`) for forward and
-/// reverse direction and two enable pins (`r_en` / `l_en`).  Speed is
-/// normalised to −100..100 %.
-///
-/// # Lifecycle guard
-///
-/// The lifecycle guard (`start`/`stop` idempotency + logging) is implemented
-/// inline in each concrete motor rather than via a shared trait-with-defaults.
-/// This avoids the accessor-method tax (`fn state(&self) → &MotorState`) while
-/// keeping the logic trivially readable.
+//! GPIO-backed DC motor implementation.
+//!
+//! Mirrors `robot/motion/motor/dc_motor.py`.
+//!
+//! Each `DCMotor` has two PWM outputs (`rpwm` / `lpwm`) for forward and
+//! reverse direction and two enable pins (`r_en` / `l_en`).  Speed is
+//! normalised to −100..100 %.
+//!
+//! # Lifecycle guard
+//!
+//! The lifecycle guard (`start`/`stop` idempotency + logging) is implemented
+//! inline in each concrete motor rather than via a shared trait-with-defaults.
+//! This avoids the accessor-method tax (`fn state(&self) → &MotorState`) while
+//! keeping the logic trivially readable.
 
 use std::sync::Arc;
 
