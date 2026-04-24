@@ -29,6 +29,7 @@ impl IdentityGallery {
     /// * `embedding_alpha` – EMA smoothing factor applied on every match.
     /// * `embedding_dim` – dimensionality of the `ReID` embeddings (default 512
     ///   in Python; callers must supply it explicitly here).
+    #[must_use]
     pub fn new(similarity_threshold: f32, embedding_alpha: f32, embedding_dim: usize) -> Self {
         Self {
             similarity_threshold,
@@ -166,11 +167,16 @@ impl IdentityGallery {
     }
 
     /// Last matched cosine similarity per person.  `NaN` for newly-registered persons.
+    ///
+    /// # Panics
+    /// Panics if concatenating person embeddings fails (invalid array shapes).
+    #[must_use]
     pub fn last_similarity(&self) -> &Array1<f32> {
         &self.last_similarity
     }
 
     /// Return the number of known persons.
+    #[must_use]
     pub fn person_count(&self) -> usize {
         self.person_embeddings.nrows()
     }

@@ -100,6 +100,7 @@ impl BaseDriverOperation {
     }
 
     /// Return a clone of the queue handle so callers can inject instructions.
+    #[must_use]
     pub fn queue(&self) -> Arc<InstructionQueue> {
         Arc::clone(&self.instruction_queue)
     }

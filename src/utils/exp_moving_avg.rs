@@ -13,6 +13,7 @@ pub struct EmaScalar {
 impl EmaScalar {
     /// Create a new `EmaScalar`.
     ///
+    /// # Errors
     /// Returns `Err` if `alpha` is not in `(0.0, 1.0]`.
     pub fn new(alpha: f64, initial: f64) -> Result<Self, &'static str> {
         if !(alpha > 0.0 && alpha <= 1.0) {
@@ -27,6 +28,7 @@ impl EmaScalar {
     }
 
     /// Return the current EMA value as `f64`.
+    #[must_use]
     pub fn as_f64(&self) -> f64 {
         self.value
     }
@@ -45,6 +47,7 @@ pub struct EmaVec {
 impl EmaVec {
     /// Create a new `EmaVec`.
     ///
+    /// # Errors
     /// Returns `Err` if `alpha` is not in `(0.0, 1.0]`.
     pub fn new(alpha: f64, initial: Array1<f64>) -> Result<Self, &'static str> {
         if !(alpha > 0.0 && alpha <= 1.0) {

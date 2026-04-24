@@ -20,6 +20,9 @@ const MAX_MOTOR_CURRENT_CHANNELS: usize = 4;
 ///
 /// Creates one `HallCurrentSensor` per motor (up to 4).  Each sensor uses
 /// `sensitivity = 0.1`, `zero_voltage = 0.0`, and `gain = Some(2)`.
+///
+/// # Errors
+/// Returns [`SensorError::TooManyMotors`] if `config.motors()` contains more than 4 entries.
 pub fn build_motor_current(
     config: &Config,
     ctx: Arc<HardwareContext>,

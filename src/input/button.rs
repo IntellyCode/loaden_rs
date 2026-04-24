@@ -52,11 +52,13 @@ impl Button {
     }
 
     /// Return true when the button deviates from its default state.
+    #[must_use]
     pub fn is_active(&self) -> bool {
         self.last_value != self.default
     }
 
     /// Expose the last cached value without triggering a new read.
+    #[must_use]
     pub fn last_value(&self) -> i32 {
         self.last_value
     }

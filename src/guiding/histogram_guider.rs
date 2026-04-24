@@ -46,6 +46,7 @@ pub struct HistogramGuider {
 }
 
 impl HistogramGuider {
+    #[must_use]
     pub fn new(params: HistogramGuiderParams, intrinsics: Intrinsics) -> Self {
         let top_trim = (intrinsics.height as f32 * params.top_trim_percent) as usize;
         let bottom_trim = (intrinsics.height as f32 * params.bottom_trim_percent) as usize;

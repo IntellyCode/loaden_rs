@@ -15,6 +15,7 @@ pub struct SensorReadings {
 
 impl SensorReadings {
     /// Create an empty `SensorReadings`.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             readings: HashMap::new(),
@@ -22,6 +23,7 @@ impl SensorReadings {
     }
 
     /// Create a `SensorReadings` pre-populated with `readings`.
+    #[must_use]
     pub fn with_readings(readings: HashMap<String, HashMap<String, Value>>) -> Self {
         Self { readings }
     }

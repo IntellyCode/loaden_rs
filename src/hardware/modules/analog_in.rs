@@ -13,6 +13,7 @@ pub struct AnalogIn {
 }
 
 impl AnalogIn {
+    #[must_use]
     pub fn new(channel: u8) -> Self {
         Self { channel }
     }
@@ -20,6 +21,7 @@ impl AnalogIn {
     /// Convert a raw ADS1115 integer reading to volts.
     ///
     /// Uses the same 0.000 125 V/LSB factor as the Python stub.
+    #[must_use]
     pub fn voltage_from(raw: i32) -> f64 {
         f64::from(raw) * 0.000_125
     }

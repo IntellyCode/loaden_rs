@@ -78,6 +78,11 @@ impl ManualRobot {
     /// Operations are numbered to mirror the Python `__init__`:
     ///   - `ControllerOperation` → ID `"0"`
     ///   - `BaseDriverOperation` → ID `"2"` (`SensorOperation` would be `"1"`)
+    ///
+    /// # Panics
+    /// Panics if the `Controller` cannot be built from config (e.g. missing
+    /// button entries), or if the `BaseDriver` cannot initialise motors.
+    #[must_use]
     pub fn new(config: Config) -> Self {
         let config = Arc::new(config);
 

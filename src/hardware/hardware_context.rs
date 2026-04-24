@@ -35,6 +35,7 @@ pub struct HardwareContext {
 
 impl HardwareContext {
     /// Construct a fully simulated context with all `Fake*` buses.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             i2c: Mutex::new(Box::new(FakeI2c)),
@@ -53,35 +54,52 @@ impl HardwareContext {
     // Bus accessors — each returns a MutexGuard for the lifetime of the call.
     // -------------------------------------------------------------------------
 
+    /// # Panics
+    /// Panics if the i2c mutex is poisoned.
     pub fn i2c(&self) -> MutexGuard<'_, Box<dyn I2c>> {
         self.i2c.lock().expect("i2c mutex poisoned")
     }
 
+    /// # Panics
+    /// Panics if the pca mutex is poisoned.
     pub fn pca(&self) -> MutexGuard<'_, Box<dyn Pca9685>> {
         self.pca.lock().expect("pca mutex poisoned")
     }
 
     /// Acquire the servo PCA9685 bus (key `"servo_pca"` in Python).
+    ///
+    /// # Panics
+    /// Panics if the servo_pca mutex is poisoned.
     pub fn servo_pca(&self) -> MutexGuard<'_, Box<dyn Pca9685>> {
         self.servo_pca.lock().expect("servo_pca mutex poisoned")
     }
 
+    /// # Panics
+    /// Panics if the ads mutex is poisoned.
     pub fn ads(&self) -> MutexGuard<'_, Box<dyn Ads1115>> {
         self.ads.lock().expect("ads mutex poisoned")
     }
 
+    /// # Panics
+    /// Panics if the imu mutex is poisoned.
     pub fn imu(&self) -> MutexGuard<'_, Box<dyn Bno055>> {
         self.imu.lock().expect("imu mutex poisoned")
     }
 
+    /// # Panics
+    /// Panics if the servos mutex is poisoned.
     pub fn servos(&self) -> MutexGuard<'_, Box<dyn St3215>> {
         self.servos.lock().expect("servos mutex poisoned")
     }
 
+    /// # Panics
+    /// Panics if the camera mutex is poisoned.
     pub fn camera(&self) -> MutexGuard<'_, Box<dyn Camera>> {
         self.camera.lock().expect("camera mutex poisoned")
     }
 
+    /// # Panics
+    /// Panics if the hailo mutex is poisoned.
     pub fn hailo(&self) -> MutexGuard<'_, Box<dyn VDevice>> {
         self.hailo.lock().expect("hailo mutex poisoned")
     }
@@ -92,6 +110,9 @@ impl HardwareContext {
     /// Mirrors Python's `ads_channel(channel, gain)`.  The caller reads a
     /// specific channel via `guard.read(ch)` and can convert the raw value
     /// with `AnalogIn::voltage_from(raw)`.
+    ///
+    /// # Panics
+    /// Panics if the ads mutex is poisoned.
     pub fn ads_channel(&self, _ch: u8, gain: Option<i32>) -> MutexGuard<'_, Box<dyn Ads1115>> {
         let mut guard = self.ads.lock().expect("ads mutex poisoned");
         if let Some(g) = gain {

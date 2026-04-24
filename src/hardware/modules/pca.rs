@@ -50,6 +50,7 @@ pub struct FakePca9685 {
 }
 
 impl FakePca9685 {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             frequency: 50.0,
@@ -87,6 +88,7 @@ impl Pca9685 for FakePca9685 {
 pub struct SharedFakePca9685(pub Mutex<FakePca9685>);
 
 impl SharedFakePca9685 {
+    #[must_use]
     pub fn new() -> Self {
         Self(Mutex::new(FakePca9685::new()))
     }

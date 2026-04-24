@@ -76,6 +76,13 @@ impl Controller {
     }
 
     /// Poll the gamepad and return an updated signal snapshot.
+    ///
+    /// # Errors
+    /// Returns [`ControllerError::Unplugged`] if the gamepad is disconnected,
+    /// or [`ControllerError::NoGamepad`] if no gamepad is available.
+    ///
+    /// # Panics
+    /// Panics if the gamepad mutex is poisoned.
     pub fn update(&mut self) -> Result<ControllerSignal, ControllerError> {
         let events = {
             let mut gp = self.gamepad.lock().unwrap();
@@ -95,6 +102,7 @@ impl Controller {
     }
 
     /// Return a configured button helper by name.
+    #[must_use]
     pub fn get_button(&self, name: &str) -> Option<&Button> {
         self.buttons.get(name)
     }

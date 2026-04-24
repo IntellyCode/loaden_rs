@@ -20,6 +20,7 @@ pub struct FakeCamera {
 
 impl FakeCamera {
     /// Construct an uninitialised `FakeCamera`. Call [`Camera::setup`] before [`Camera::read`].
+    #[must_use]
     pub fn new() -> Self {
         let dummy = Intrinsics {
             width: 0,

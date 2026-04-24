@@ -10,10 +10,12 @@ pub struct NumpyFrame {
 }
 
 impl NumpyFrame {
+    #[must_use]
     pub fn new(data: Array2<f32>) -> Self {
         Self { data }
     }
 
+    #[must_use]
     pub fn get_data(&self) -> &Array2<f32> {
         &self.data
     }
@@ -38,6 +40,7 @@ pub struct ColorFrame {
 
 impl ColorFrame {
     /// Build a `ColorFrame` from a `(height, width, 3)` array.
+    #[must_use]
     pub fn new(data: Array3<u8>) -> Self {
         Self { data }
     }
@@ -54,6 +57,7 @@ pub struct DepthFrame {
 
 impl DepthFrame {
     /// Build a `DepthFrame` from a `(height, width)` array.
+    #[must_use]
     pub fn new(data: Array2<u16>) -> Self {
         Self { data }
     }

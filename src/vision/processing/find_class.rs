@@ -15,6 +15,7 @@ pub struct FindClass {
 }
 
 impl FindClass {
+    #[must_use]
     pub fn new(class_id: usize, min_conf: f32) -> Self {
         Self { class_id, min_conf }
     }

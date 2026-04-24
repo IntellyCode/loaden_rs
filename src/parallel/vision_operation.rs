@@ -218,6 +218,7 @@ impl VisionOperation {
     }
 
     /// Return a shared handle to the context (used by the robot control loop).
+    #[must_use]
     pub fn context_handle(&self) -> Arc<Context<HashMap<i32, HumanGuideWorldPoints>>> {
         Arc::clone(&self.context)
     }

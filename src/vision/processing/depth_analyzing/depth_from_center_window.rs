@@ -27,6 +27,7 @@ pub struct DepthFromCenterWindow {
 }
 
 impl DepthFromCenterWindow {
+    #[must_use]
     pub fn new(width_ratio: f64, height_ratio: f64) -> Self {
         Self {
             width_ratio,

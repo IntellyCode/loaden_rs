@@ -48,6 +48,10 @@ impl IMU {
 
     /// Return the BNO055 calibration status as a 4-element array
     /// `[sys, gyro, accel, mag]`.
+    ///
+    /// # Panics
+    /// Panics if the imu mutex is poisoned.
+    #[must_use]
     pub fn calibration_status(&self) -> [i32; 4] {
         self.ctx.imu().calibration_status()
     }

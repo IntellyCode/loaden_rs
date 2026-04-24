@@ -22,6 +22,7 @@ pub struct FakeAds1115 {
 }
 
 impl FakeAds1115 {
+    #[must_use]
     pub fn new() -> Self {
         Self { gain: 1, bits: 16 }
     }

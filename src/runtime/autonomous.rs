@@ -60,6 +60,11 @@ impl AutonomousRobot {
     /// Operations are numbered to mirror the Python `__init__`:
     ///   - `BaseDriverOperation` → ID `"2"`
     ///   - `VisionOperation`     → ID `"3"` (no executor entry needed — read-only)
+    ///
+    /// # Panics
+    /// Panics if the `BaseDriver` cannot be built from config (e.g. missing
+    /// motor entries), or if autonomous planner params are invalid.
+    #[must_use]
     pub fn new(config: Config) -> Self {
         let config = Arc::new(config);
         let hw = Arc::new(HardwareContext::new());

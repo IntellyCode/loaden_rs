@@ -1,4 +1,5 @@
 /// Evaluate a parabola defined by three (x, y) points at position x.
+#[must_use]
 pub fn parabola_3_points(x: f64, x1: f64, y1: f64, x2: f64, y2: f64, x3: f64, y3: f64) -> f64 {
     y1 + (y2 - y1) / (x2 - x1) * (x - x1)
         + ((y3 - y2) / ((x3 - x1) * (x3 - x2)) - (y2 - y1) / ((x3 - x1) * (x2 - x1)))
@@ -7,6 +8,7 @@ pub fn parabola_3_points(x: f64, x1: f64, y1: f64, x2: f64, y2: f64, x3: f64, y3
 }
 
 /// Evaluate a parabola passing through the origin and two given points at position x.
+#[must_use]
 pub fn parabola_2_points(x: f64, x2: f64, y2: f64, x3: f64, y3: f64) -> f64 {
     parabola_3_points(x, 0.0, 0.0, x2, y2, x3, y3)
 }
@@ -20,6 +22,7 @@ pub fn parabola_2_points(x: f64, x2: f64, y2: f64, x3: f64, y3: f64) -> f64 {
 ///
 /// # Returns
 /// Interpolated value at t.
+#[must_use]
 pub fn quadratic_bezier(t: f64, y1: f64, y2: f64) -> f64 {
     2.0 * (1.0 - t) * t * y1 + t * t * y2
 }

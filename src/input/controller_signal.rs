@@ -22,6 +22,7 @@ impl Default for ControllerSignal {
 
 impl ControllerSignal {
     /// Initialize the signal storage dictionary.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             values: HashMap::new(),
@@ -29,6 +30,7 @@ impl ControllerSignal {
     }
 
     /// Initialize the signal storage dictionary with pre-populated values.
+    #[must_use]
     pub fn with_values(map: HashMap<String, Option<f64>>) -> Self {
         Self { values: map }
     }
@@ -44,11 +46,13 @@ impl ControllerSignal {
     }
 
     /// Return a cached value, or `None` if the key is absent or its value is `None`.
+    #[must_use]
     pub fn get_value(&self, name: &str) -> Option<f64> {
         self.values.get(name).copied().flatten()
     }
 
     /// Return `true` if the key is present in the map (regardless of whether its value is `None`).
+    #[must_use]
     pub fn has_key(&self, name: &str) -> bool {
         self.values.contains_key(name)
     }

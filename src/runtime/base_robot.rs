@@ -31,6 +31,7 @@ pub struct BaseRobot {
 
 impl BaseRobot {
     /// Construct a `BaseRobot` with no runners.
+    #[must_use]
     pub fn new() -> Self {
         Self { runners: Vec::new() }
     }

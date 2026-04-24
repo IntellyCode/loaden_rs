@@ -30,30 +30,35 @@ pub struct BoundingBox {
 
 impl BoundingBox {
     /// Width of the box.
+    #[must_use]
     #[inline]
     pub fn width(&self) -> f32 {
         self.x2 - self.x1
     }
 
     /// Height of the box.
+    #[must_use]
     #[inline]
     pub fn height(&self) -> f32 {
         self.y2 - self.y1
     }
 
     /// Centre-x.
+    #[must_use]
     #[inline]
     pub fn cx(&self) -> f32 {
         (self.x1 + self.x2) * 0.5
     }
 
     /// Centre-y.
+    #[must_use]
     #[inline]
     pub fn cy(&self) -> f32 {
         (self.y1 + self.y2) * 0.5
     }
 
     /// Aspect ratio (width / height).  Clamped away from zero.
+    #[must_use]
     #[inline]
     pub fn aspect(&self) -> f32 {
         let h = self.height().max(1e-6);
@@ -127,6 +132,7 @@ fn observation_matrix() -> SMatrix<f64, 4, 8> {
 
 impl KalmanFilter {
     /// Initialise a new filter from a measurement `[cx, cy, a, h]`.
+    #[must_use]
     pub fn initiate(meas: &SVector<f64, 4>) -> Self {
         let h = meas[3]; // height for noise scaling
 
@@ -225,6 +231,10 @@ impl KalmanFilter {
     }
 
     /// Convert internal state to a `BoundingBox`.
+    ///
+    /// # Panics
+    /// Panics if the projected covariance matrix is not positive-definite (Cholesky failure).
+    #[must_use]
     #[allow(clippy::cast_possible_truncation)] // Kalman state is f64 precision tradeoff; f64→f32 truncation is intentional
     pub fn to_bbox(&self) -> BoundingBox {
         let cx = self.mean[0] as f32;
@@ -415,6 +425,7 @@ impl ByteTrack {
     /// Create a new tracker.
     ///
     /// * `track_buffer` – number of frames a track may be lost before being removed.
+    #[must_use]
     pub fn new(track_buffer: u32) -> Self {
         ByteTrack {
             tracks: Vec::new(),
@@ -593,6 +604,7 @@ impl ByteTrack {
     }
 
     /// Access the current track list (for testing / introspection).
+    #[must_use]
     pub fn tracks(&self) -> &[Track] {
         &self.tracks
     }

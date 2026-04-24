@@ -44,6 +44,7 @@ impl VisionProcessor {
     ///
     /// The caller is responsible for extracting `HistogramGuiderParams` from
     /// `Config`; `VisionProcessor` itself has no `Config` dependency.
+    #[must_use]
     pub fn new(processor_params: HistogramGuiderParams, intrinsics: Intrinsics) -> Self {
         Self {
             depth_analyzer: DepthFromCenterWindow::new(0.2, 0.5),

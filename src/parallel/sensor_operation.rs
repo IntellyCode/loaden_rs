@@ -69,6 +69,7 @@ impl SensorOperation {
     }
 
     /// Construct with an explicit pre-built sensor map (for testing).
+    #[must_use]
     pub fn with_sensor_groups(sensor_groups: HashMap<String, Vec<Box<dyn Sensor>>>) -> Self {
         Self {
             sensor_groups,
@@ -77,6 +78,7 @@ impl SensorOperation {
     }
 
     /// Return a clone of the context handle.
+    #[must_use]
     pub fn context_handle(&self) -> Arc<Context<SensorReadings>> {
         Arc::clone(&self.context)
     }

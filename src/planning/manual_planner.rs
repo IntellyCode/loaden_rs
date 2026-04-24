@@ -33,6 +33,7 @@ impl ManualPlanner {
     /// - `base_op_id` — the key under which the `BaseDriverOperation` is
     ///   registered in the `Capabilities` map (typically `"2"` in the
     ///   production robot, `"0"` in tests).
+    #[must_use]
     pub fn new(base_op_id: String) -> Self {
         Self { base_op_id }
     }
@@ -44,6 +45,7 @@ impl ManualPlanner {
     /// the signal was not received at all.
     ///
     /// Mirrors `ManualPlanner.step`.
+    #[must_use]
     pub fn step(&self, snapshot: &HashMap<String, Option<f64>>) -> Intent {
         let mut intent: Intent = HashMap::new();
 

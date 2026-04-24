@@ -9,6 +9,7 @@ pub struct MovingEntity {
 
 impl MovingEntity {
     /// Convenience constructor mirroring the Python positional `MovingEntity(x, y, depth, track_id)`.
+    #[must_use]
     pub fn from_camera_point(cp: CameraPoint, track_id: i32) -> Self {
         Self { point: cp, track_id }
     }
@@ -17,6 +18,7 @@ impl MovingEntity {
     ///
     /// Bridges duck-typed Python callsites that pass a `MovingEntity` wherever a
     /// `CameraPoint` is expected (e.g. `PointProjector::deproject`).
+    #[must_use]
     pub fn as_camera_point(&self) -> CameraPoint {
         self.point
     }

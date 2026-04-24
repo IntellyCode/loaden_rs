@@ -60,6 +60,7 @@ impl InstructionQueue {
     /// Create a new queue with the given capacity.
     ///
     /// `maxsize == 0` means unbounded (matches Python `queue.Queue(maxsize=0)`).
+    #[must_use]
     pub fn new(maxsize: usize) -> Self {
         Self {
             inner: Mutex::new(VecDeque::new()),
@@ -73,6 +74,9 @@ impl InstructionQueue {
     /// If the queue is full (`maxsize > 0` and current size ≥ `maxsize`),
     /// the oldest item is evicted before the new one is pushed, matching the
     /// Python `InstructionQueue.put` override.
+    ///
+    /// # Panics
+    /// Panics if the instruction queue mutex is poisoned.
     pub fn put(&self, item: Box<dyn BaseDriverInstruction>) {
         let mut guard = self.inner.lock().expect("instruction queue mutex poisoned");
         if self.maxsize > 0 {
@@ -87,6 +91,9 @@ impl InstructionQueue {
     /// Block until an instruction is available, then return it.
     ///
     /// Mirrors Python's `Queue.get(block=True)`.
+    ///
+    /// # Panics
+    /// Panics if the instruction queue mutex or condvar is poisoned.
     pub fn get_blocking(&self) -> Box<dyn BaseDriverInstruction> {
         let mut guard = self.inner.lock().expect("instruction queue mutex poisoned");
         loop {
@@ -103,12 +110,18 @@ impl InstructionQueue {
     /// Return the next instruction immediately, or `None` if the queue is empty.
     ///
     /// Mirrors Python's `Queue.get_nowait()`.
+    ///
+    /// # Panics
+    /// Panics if the instruction queue mutex is poisoned.
     pub fn get_nowait(&self) -> Option<Box<dyn BaseDriverInstruction>> {
         let mut guard = self.inner.lock().expect("instruction queue mutex poisoned");
         guard.pop_front()
     }
 
     /// Current number of items in the queue.
+    ///
+    /// # Panics
+    /// Panics if the instruction queue mutex is poisoned.
     pub fn len(&self) -> usize {
         self.inner.lock().expect("instruction queue mutex poisoned").len()
     }
@@ -132,6 +145,7 @@ pub struct EmptyInstruction {
 }
 
 impl EmptyInstruction {
+    #[must_use]
     pub fn new() -> Self {
         Self { was_executed: false }
     }

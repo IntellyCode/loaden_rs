@@ -32,6 +32,7 @@ pub struct Executor {
 
 impl Executor {
     /// Construct an `Executor` from the robot's capabilities map.
+    #[must_use]
     pub fn new(capabilities: Capabilities) -> Self {
         let keys = capabilities.keys().cloned().collect();
         Self { capabilities, keys }
@@ -40,8 +41,9 @@ impl Executor {
     /// Execute a single planning step by dispatching all instructions in the
     /// intent to their respective operations.
     ///
-    /// Returns `Err` if the intent references an operation ID that is not in the
-    /// capabilities map, mirroring the `RuntimeError` raised by Python.
+    /// # Errors
+    /// Returns [`ExecutorError::UnknownOperation`] if the intent references an
+    /// operation ID that is not registered in the capabilities map.
     pub fn execute(&self, intent: Intent) -> Result<(), ExecutorError> {
         let intent_keys: HashSet<String> = intent.keys().cloned().collect();
         let unknown: Vec<String> = intent_keys.difference(&self.keys).cloned().collect();

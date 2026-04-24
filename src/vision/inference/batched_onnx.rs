@@ -34,6 +34,10 @@ impl BatchedOnnxInferenceModel {
     /// `max_batch` controls the maximum number of crops sent to the model in a single
     /// forward pass.  The Python reference uses 8 (`MAX_BINDINGS`); callers may raise or
     /// lower this based on available memory.
+    ///
+    /// # Errors
+    /// Returns [`InferenceError::InvalidShape`] if `max_batch` is zero.
+    /// Returns [`InferenceError`] if the ONNX file cannot be loaded.
     pub fn new(onnx_path: &Path, max_batch: usize) -> Result<Self, InferenceError> {
         if max_batch == 0 {
             return Err(InferenceError::InvalidShape(

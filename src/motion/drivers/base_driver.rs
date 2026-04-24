@@ -118,6 +118,9 @@ impl BaseDriver {
     // -----------------------------------------------------------------------
 
     /// Move all wheels at the same speed (forward or backward).
+    ///
+    /// # Panics
+    /// Panics if a wheel name is not registered in the current-speeds map.
     pub fn straight(&mut self, target_speed: f64) {
         for name in WHEEL_ORDER {
             let clamped = self.step_motor(name, target_speed);
@@ -170,6 +173,9 @@ impl BaseDriver {
     }
 
     /// Stop all running motors and reset their speeds to 0.
+    ///
+    /// # Panics
+    /// Panics if a wheel name is not registered in the current-speeds map.
     pub fn stop_all(&mut self) {
         for name in WHEEL_ORDER {
             let Some(motor) = self.motors.get_mut(name) else { continue };
@@ -187,6 +193,7 @@ impl BaseDriver {
     /// Return the last-applied speed for the named motor.
     ///
     /// Returns `None` if the motor name is not registered.
+    #[must_use]
     pub fn current_speed(&self, name: &str) -> Option<f64> {
         self.current_speeds.get(name).copied()
     }
@@ -229,6 +236,7 @@ impl BaseDriver {
     /// Clamp `new_speed` so it does not overshoot `target`.
     ///
     /// Mirrors `BaseDriver._clamp_speed`.
+    #[must_use]
     pub fn clamp_speed(new_speed: f64, target: f64) -> f64 {
         if target > 0.0 {
             new_speed.min(target)
