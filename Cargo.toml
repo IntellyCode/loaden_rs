@@ -3,6 +3,12 @@ name = "loaden_rs"
 version = "0.1.0"
 edition = "2021"
 
+[features]
+hardware-rpi = ["dep:rppal"]
+
+[package.metadata.docs.rs]
+features = ["hardware-rpi"]
+
 [lib]
 path = "src/lib.rs"
 
@@ -15,6 +21,7 @@ name = "manual"
 path = "src/bin/manual.rs"
 
 [dependencies]
+rppal = { version = "0.22", optional = true }
 image = "0.25"
 imageproc = "0.24"
 ndarray = "0.16"
