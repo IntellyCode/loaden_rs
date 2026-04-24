@@ -28,6 +28,12 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 tracing-appender = "0.2"
 pathfinding = "4"
 nalgebra = "0.33"
+ads1x1x = { version = "0.3", optional = true }
+bno055 = { version = "0.4", optional = true }
+rppal = { version = "0.22", features = ["embedded-hal"], optional = true }
+
+[features]
+hardware-rpi = ["dep:rppal", "dep:ads1x1x", "dep:bno055"]
 
 [dev-dependencies]
 approx = "0.5"
