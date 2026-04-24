@@ -32,6 +32,7 @@ impl DetectionAnnotator {
     /// Create a new [`DetectionAnnotator`] with the given colour and thickness.
     ///
     /// Mirrors Python default of `color=(0,255,0)` and `thickness=2`.
+    #[must_use]
     pub fn new(color: Rgb<u8>, thickness: u32) -> Self {
         Self { color, thickness }
     }

@@ -26,6 +26,7 @@ pub struct ReIDPreprocessor;
 
 impl ReIDPreprocessor {
     /// Create a new [`ReIDPreprocessor`].
+    #[must_use]
     pub fn new() -> Self {
         Self
     }
@@ -38,6 +39,7 @@ impl ReIDPreprocessor {
     ///
     /// # Returns
     /// `Array4<u8>` of shape `(N, TARGET_HEIGHT, TARGET_WIDTH, 3)`.
+    #[must_use]
     pub fn preprocess(&self, frame: &RgbImage, boxes: &Array2<f32>) -> Array4<u8> {
         let n = boxes.nrows();
         let mut out = Array4::<u8>::zeros((n, TARGET_HEIGHT as usize, TARGET_WIDTH as usize, 3));

@@ -26,6 +26,8 @@ use tracing_subscriber::prelude::*;
 /// - `SUCCESS`  (loguru custom) → `INFO`
 /// - `CRITICAL` (loguru alias)  → `ERROR`
 /// - `WARNING`  (loguru alias)  → `WARN`
+/// # Panics
+/// Panics if `path` is `Some` and the log directory cannot be created.
 pub fn setup_logging(
     path: Option<&Path>,
     level: &str,

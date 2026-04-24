@@ -11,6 +11,7 @@ impl GuidePoint {
     ///
     /// Bridges duck-typed Python callsites that pass a `GuidePoint` wherever a
     /// `CameraPoint` is expected (e.g. `PointProjector::deproject`).
+    #[must_use]
     pub fn as_camera_point(&self) -> CameraPoint {
         self.point
     }

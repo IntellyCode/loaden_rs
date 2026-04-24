@@ -54,6 +54,9 @@ impl AutonomousPlanner {
     /// - `base_op_id` — the key under which the `BaseDriverOperation` is
     ///   registered in the `Capabilities` map (typically `"2"` in the
     ///   production robot).
+    /// # Panics
+    /// Panics if `params.guide_point_smoothing` is not in `(0, 1]`.
+    #[must_use]
     pub fn new(
         params: AutonomousParams,
         motion_params: MotionControllerSchema,

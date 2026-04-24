@@ -34,6 +34,7 @@ pub struct FakeBno055 {
 }
 
 impl FakeBno055 {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             mode: IMUPLUS_MODE,

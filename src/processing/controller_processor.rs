@@ -14,6 +14,7 @@ pub struct ControllerProcessor {
 
 impl ControllerProcessor {
     /// Create a new processor using the supplied configuration.
+    #[must_use]
     pub fn new(config: Arc<Config>) -> Self {
         Self { config }
     }

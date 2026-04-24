@@ -62,6 +62,7 @@ impl MotionController {
     /// preferred signature: take `MotionControllerSchema` directly rather than
     /// `&Config`, so tests can pass a minimal schema without constructing a
     /// full config.  Runtime wiring extracts the schema from config first.
+    #[must_use]
     pub fn new(params: MotionControllerSchema) -> Self {
         Self {
             params: MotionControllerParams::from(params),
@@ -113,6 +114,7 @@ impl MotionController {
     ///
     /// Returns `0.0` if the computed speed is below `min_speed`.
     /// Mirrors `MotionController.speed`.
+    #[must_use]
     pub fn speed(&self, distance_meters: f64) -> f64 {
         let speed = self.target_speed(distance_meters);
         if speed >= self.params.min_speed {
@@ -126,6 +128,7 @@ impl MotionController {
     ///
     /// Returns `0.0` if the computed angular velocity magnitude is below
     /// `min_angular_vel`.  Mirrors `MotionController.angular_vel`.
+    #[must_use]
     pub fn angular_vel(&self, angle_rads: f64) -> f64 {
         let angular_vel = self.target_angular_vel(angle_rads);
         if angular_vel.abs() >= self.params.min_angular_vel {
@@ -138,6 +141,7 @@ impl MotionController {
     /// Return speed and angular velocity commands together.
     ///
     /// Mirrors `MotionController.control`.
+    #[must_use]
     pub fn control(&self, distance_meters: f64, angle_rads: f64) -> (f64, f64) {
         (self.speed(distance_meters), self.angular_vel(angle_rads))
     }

@@ -98,6 +98,12 @@ impl PwmPin {
     ///
     /// `bus` selects which PCA9685 to use: `"pca"` for the main bus,
     /// `"servo_pca"` for the servo bus.
+    ///
+    /// # Errors
+    /// Returns [`MotorError::Configuration`] if `source` is not `"gpio"` or `"pca"`.
+    ///
+    /// # Panics
+    /// Panics if the gpio mutex is poisoned (only when `source == "gpio"`).
     pub fn new(
         hw: Arc<HardwareContext>,
         source: &str,

@@ -39,6 +39,7 @@ pub struct OperationRunner {
 }
 
 impl OperationRunner {
+    #[must_use]
     pub fn new(name: String, sleep_duration: Duration, slow: bool) -> Self {
         Self {
             status: Arc::new(Mutex::new(ThreadStatus::new())),
@@ -114,6 +115,9 @@ impl OperationRunner {
     }
 
     /// Signal the running thread to exit its loop.
+    ///
+    /// # Panics
+    /// Panics if the status mutex is poisoned.
     pub fn request_stop(&self) {
         let mut s = self.status.lock().expect("status mutex poisoned");
         s.state = ThreadState::Stopping;
@@ -152,11 +156,16 @@ impl OperationRunner {
     }
 
     /// Return a snapshot of the current [`ThreadStatus`].
+    ///
+    /// # Panics
+    /// Panics if the status mutex is poisoned.
+    #[must_use]
     pub fn status(&self) -> ThreadStatus {
         self.status.lock().expect("status mutex poisoned").clone()
     }
 
     /// Return the name given at construction time.
+    #[must_use]
     pub fn name(&self) -> &str {
         &self.name
     }

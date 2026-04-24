@@ -35,6 +35,7 @@ pub struct Context<T> {
 }
 
 impl<T: Clone> Context<T> {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             inner: Mutex::new(InnerState::new()),
@@ -42,6 +43,9 @@ impl<T: Clone> Context<T> {
     }
 
     /// Write `data` into the write slot, then swap read and write indices.
+    ///
+    /// # Panics
+    /// Panics if the context mutex is poisoned.
     pub fn write(&self, data: T) {
         let mut state = self.inner.lock().expect("Context mutex poisoned");
         state.empty = false;
@@ -55,7 +59,11 @@ impl<T: Clone> Context<T> {
 
     /// Return a clone of the current readable snapshot.
     ///
-    /// Returns `Err(EmptyContextError)` if no value has been written yet.
+    /// # Errors
+    /// Returns [`EmptyContextError`] if no value has been written yet.
+    ///
+    /// # Panics
+    /// Panics if the context mutex is poisoned.
     pub fn read(&self) -> Result<T, EmptyContextError> {
         let state = self.inner.lock().expect("Context mutex poisoned");
         if state.empty {

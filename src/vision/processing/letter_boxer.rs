@@ -32,6 +32,7 @@ impl LetterBoxer {
     /// # Arguments
     /// * `input_size`  — `(input_height, input_width)` of the source images.
     /// * `target_size` — `(target_height, target_width)` of the letterboxed output.
+    #[must_use]
     pub fn new(input_size: (u32, u32), target_size: (u32, u32)) -> Self {
         let (ih, iw) = input_size;
         let (h, w) = target_size;
@@ -47,6 +48,7 @@ impl LetterBoxer {
     ///
     /// Returns a new [`RgbImage`] (the canvas) — no internal mutable state is
     /// retained, making this safe to call from multiple threads.
+    #[must_use]
     pub fn process(&self, image: &RgbImage) -> RgbImage {
         let resized =
             imageops::resize(image, self.new_w, self.new_h, imageops::FilterType::Triangle);

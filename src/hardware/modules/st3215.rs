@@ -25,6 +25,7 @@ pub struct FakeSt3215 {
 }
 
 impl FakeSt3215 {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             position: 0,

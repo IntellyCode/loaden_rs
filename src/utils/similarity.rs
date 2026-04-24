@@ -6,6 +6,7 @@
 use ndarray::Array1;
 
 /// Return L2-normalized array (unit vector).
+#[must_use]
 pub fn l2_normalize(x: &Array1<f32>) -> Array1<f32> {
     let norm = x.dot(x).sqrt();
     x / norm
@@ -19,6 +20,7 @@ pub fn l2_normalize(x: &Array1<f32>) -> Array1<f32> {
 ///
 /// # Returns
 /// Cosine similarity score as `f32`.
+#[must_use]
 pub fn cosine_similarity(left: &Array1<f32>, right: &Array1<f32>) -> f32 {
     left.dot(right)
 }

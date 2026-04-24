@@ -63,6 +63,7 @@ pub struct FakePwm {
 }
 
 impl FakePwm {
+    #[must_use]
     pub fn new(pin: u32, frequency: f64) -> Self {
         Self {
             pin,
@@ -75,14 +76,23 @@ impl FakePwm {
         }
     }
 
+    /// # Panics
+    /// Panics if the inner mutex is poisoned.
+    #[must_use]
     pub fn duty_cycle(&self) -> f64 {
         self.inner.lock().unwrap().duty_cycle
     }
 
+    /// # Panics
+    /// Panics if the inner mutex is poisoned.
+    #[must_use]
     pub fn started(&self) -> bool {
         self.inner.lock().unwrap().started
     }
 
+    /// # Panics
+    /// Panics if the inner mutex is poisoned.
+    #[must_use]
     pub fn stopped(&self) -> bool {
         self.inner.lock().unwrap().stopped
     }
@@ -139,33 +149,47 @@ pub struct FakeGpio {
 }
 
 impl FakeGpio {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             inner: Mutex::new(FakeGpioInner::default()),
         }
     }
 
+    /// # Panics
+    /// Panics if the inner mutex is poisoned.
     pub fn mode(&self) -> Option<String> {
         self.inner.lock().unwrap().mode.clone()
     }
 
+    /// # Panics
+    /// Panics if the inner mutex is poisoned.
     pub fn warnings(&self) -> Option<bool> {
         self.inner.lock().unwrap().warnings
     }
 
+    /// # Panics
+    /// Panics if the inner mutex is poisoned.
     pub fn setup_calls(&self) -> Vec<(u32, String)> {
         self.inner.lock().unwrap().setup_calls.clone()
     }
 
+    /// # Panics
+    /// Panics if the inner mutex is poisoned.
     pub fn outputs(&self) -> HashMap<u32, u8> {
         self.inner.lock().unwrap().outputs.clone()
     }
 
+    /// # Panics
+    /// Panics if the inner mutex is poisoned.
     pub fn cleaned(&self) -> Option<Vec<u32>> {
         self.inner.lock().unwrap().cleaned.clone()
     }
 
     /// Snapshot of all PWM channels created since the last [`reset_state`].
+    ///
+    /// # Panics
+    /// Panics if the inner mutex is poisoned.
     pub fn pwms_snapshot(&self) -> Vec<FakePwmSnapshot> {
         let g = self.inner.lock().unwrap();
         g.pwms
@@ -185,6 +209,9 @@ impl FakeGpio {
     }
 
     /// Reset all recorded state — mirrors the Python `reset_gpio` pytest fixture.
+    ///
+    /// # Panics
+    /// Panics if the inner mutex is poisoned.
     pub fn reset_state(&self) {
         let mut g = self.inner.lock().unwrap();
         *g = FakeGpioInner::default();

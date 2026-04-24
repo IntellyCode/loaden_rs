@@ -50,6 +50,7 @@ impl ControllerOperation {
     }
 
     /// Return a clone of the context handle.
+    #[must_use]
     pub fn context_handle(&self) -> Arc<Context<ControllerSignal>> {
         Arc::clone(&self.context)
     }

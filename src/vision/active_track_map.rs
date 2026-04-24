@@ -8,6 +8,7 @@ pub struct PersonTrackMap {
 
 impl PersonTrackMap {
     /// Initialize empty person-to-track and track-to-person maps.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             person_to_track: HashMap::new(),
@@ -43,7 +44,8 @@ impl PersonTrackMap {
 
     /// Remove an association by track identifier.
     ///
-    /// Panics if the track identifier is not present in the map.
+    /// # Panics
+    /// Panics if `track_id` is not present in the map.
     pub fn remove_track(&mut self, track_id: i64) {
         let person_id = self.track_to_person.remove(&track_id).expect("track_id not in map");
         self.person_to_track.remove(&person_id);
@@ -52,7 +54,8 @@ impl PersonTrackMap {
 
     /// Remove an association by person identifier.
     ///
-    /// Panics if the person identifier is not present in the map.
+    /// # Panics
+    /// Panics if `person_id` is not present in the map.
     pub fn remove_person(&mut self, person_id: i64) {
         let track_id = self.person_to_track.remove(&person_id).expect("person_id not in map");
         self.track_to_person.remove(&track_id);
@@ -60,11 +63,13 @@ impl PersonTrackMap {
     }
 
     /// Return the current active track for a person.
+    #[must_use]
     pub fn track_for(&self, person_id: i64) -> Option<i64> {
         self.person_to_track.get(&person_id).copied()
     }
 
     /// Return the current person represented by a track.
+    #[must_use]
     pub fn person_for(&self, track_id: i64) -> Option<i64> {
         self.track_to_person.get(&track_id).copied()
     }
@@ -77,6 +82,7 @@ impl PersonTrackMap {
     }
 
     /// Return the number of active person-track associations.
+    #[must_use]
     pub fn person_count(&self) -> usize {
         self.person_to_track.len()
     }

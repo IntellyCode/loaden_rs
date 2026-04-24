@@ -50,6 +50,7 @@ pub struct FakeGamepad {
 
 impl FakeGamepad {
     /// Create an empty fake gamepad.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             events: Mutex::new(VecDeque::new()),
@@ -57,6 +58,9 @@ impl FakeGamepad {
     }
 
     /// Enqueue an event to be returned on the next `read`.
+    ///
+    /// # Panics
+    /// Panics if the internal events mutex is poisoned.
     pub fn push_event(&self, event: Event) {
         self.events.lock().unwrap().push_back(event);
     }
@@ -100,6 +104,7 @@ pub struct Inputs {
 impl Inputs {
     /// Create a simulated `Inputs` instance with a single pre-populated
     /// `FakeGamepad`.
+    #[must_use]
     pub fn new_simulated() -> Self {
         let gamepad = Arc::new(Mutex::new(FakeGamepad::new()));
         Self {

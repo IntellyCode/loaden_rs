@@ -19,6 +19,7 @@ pub struct ThreadStatus {
 }
 
 impl ThreadStatus {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             state: ThreadState::Init,

@@ -24,6 +24,7 @@ pub struct Rotate {
 }
 
 impl Rotate {
+    #[must_use]
     pub fn new(speed: f64) -> Self {
         Self { speed, was_executed: false }
     }
@@ -59,6 +60,7 @@ pub struct Strafe {
 }
 
 impl Strafe {
+    #[must_use]
     pub fn new(speed: f64) -> Self {
         Self { speed, was_executed: false }
     }
@@ -94,6 +96,7 @@ pub struct Straight {
 }
 
 impl Straight {
+    #[must_use]
     pub fn new(speed: f64) -> Self {
         Self { speed, was_executed: false }
     }
@@ -127,6 +130,7 @@ pub struct Stop {
 }
 
 impl Stop {
+    #[must_use]
     pub fn new() -> Self {
         Self { was_executed: false }
     }
@@ -176,6 +180,7 @@ impl SetSpeeds {
     ///
     /// Parameter names match the Python dict keys:
     /// `fl_motor`, `fr_motor`, `bl_motor`, `br_motor`.
+    #[must_use]
     pub fn new(fl: f64, fr: f64, bl: f64, br: f64) -> Self {
         Self { fl, fr, bl, br, was_executed: false }
     }

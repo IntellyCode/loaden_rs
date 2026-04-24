@@ -32,6 +32,7 @@ impl DriverState {
     }
 
     /// Return the current instruction name.
+    #[must_use]
     pub fn current_instruction(&self) -> &str {
         &self.current_instruction
     }
