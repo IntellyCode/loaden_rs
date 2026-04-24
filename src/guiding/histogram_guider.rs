@@ -186,6 +186,7 @@ impl Guider for HistogramGuider {
 
 #[cfg(test)]
 mod tests {
+    use approx::assert_abs_diff_eq;
     use ndarray::{array, Array2, s};
 
     use super::*;
@@ -280,8 +281,8 @@ mod tests {
 
         let guide_point = guider.point(&entity, &depth_frame);
 
-        assert_eq!(guide_point.point.depth, 2.0);
-        assert_eq!(guide_point.point.y, 2.0);
+        assert_abs_diff_eq!(guide_point.point.depth, 2.0, epsilon = 1e-9);
+        assert_abs_diff_eq!(guide_point.point.y, 2.0, epsilon = 1e-9);
         assert!(guide_point.point.x >= 0.0 && guide_point.point.x <= intrinsics.width as f64);
     }
 

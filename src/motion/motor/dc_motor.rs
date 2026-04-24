@@ -312,6 +312,7 @@ impl Drop for DCMotor {
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
+#[allow(clippy::float_cmp)] // normalize_speed tests compare clamped/pass-through values against exact literals (no accumulated FP error)
 mod tests {
     use super::*;
     use crate::config::{BusSchema, MotorSchema, RobotConfigSchema};

@@ -163,6 +163,7 @@ impl Operation for BaseDriverOperation {
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
+#[allow(clippy::float_cmp)] // tests compare speed values passed through directly without computation
 mod tests {
     use super::*;
     use crate::instructions::base_driver::{Rotate, Straight, Strafe};

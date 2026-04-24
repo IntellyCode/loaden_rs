@@ -33,7 +33,7 @@ pub trait BaseDriverActions: Send {
 /// Mirrors `robot/instructions/instruction.py` (abstract base) combined with
 /// the base-driver-specific concrete instructions.  The `was_executed` boolean
 /// from Python becomes private state inside each implementing struct.
-pub trait BaseDriverInstruction: std::fmt::Debug + Send {
+pub trait BaseDriverInstruction: std::fmt::Debug + Send + Sync {
     /// Execute this instruction against the provided driver.
     fn execute(&mut self, driver: &mut dyn BaseDriverActions);
     /// Returns `true` once the instruction has been executed.

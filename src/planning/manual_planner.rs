@@ -58,6 +58,7 @@ impl ManualPlanner {
     /// Build the list of base-driver instructions from the snapshot.
     ///
     /// Mirrors `ManualPlanner._base_instructions`.
+    #[allow(clippy::float_cmp)] // gamepad button values are exactly 0.0 or 1.0 (digital, not computed)
     fn base_instructions(
         &self,
         snapshot: &HashMap<String, Option<f64>>,
