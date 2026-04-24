@@ -607,8 +607,6 @@ dependencies = [
 [[package]]
 name = "hailort-sys"
 version = "0.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7c2c2d4452e8af5ab426727d891c21d88b1408bea46bf17d4b69702145eff4b8"
 dependencies = [
  "pkg-config",
 ]

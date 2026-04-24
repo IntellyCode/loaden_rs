@@ -16,7 +16,7 @@ use std::path::Path;
 use ndarray::{Array, Axis, IxDyn};
 
 use hailort_sys::{
-    ffi::{hailo_input_vstream_write, hailo_output_vstream_read},
+    ffi::{hailo_vstream_read_raw_buffer, hailo_vstream_write_raw_buffer},
     status::HAILO_SUCCESS,
 };
 
@@ -149,7 +149,7 @@ impl InferenceModel for BatchedHailoInferenceModel {
                 unsafe {
                     // SAFETY: `inner.input_vstream` is live; slice covers exactly
                     // `frame_bytes` bytes of fully initialised scratch memory.
-                    check(hailo_input_vstream_write(
+                    check(hailo_vstream_write_raw_buffer(
                         self.inner.input_vstream,
                         self.input_scratch[in_start..].as_ptr().cast(),
                         self.frame_bytes,
@@ -159,7 +159,7 @@ impl InferenceModel for BatchedHailoInferenceModel {
                 unsafe {
                     // SAFETY: `inner.output_vstream` is live; slice covers exactly
                     // `result_bytes` bytes of allocated scratch memory.
-                    check(hailo_output_vstream_read(
+                    check(hailo_vstream_read_raw_buffer(
                         self.inner.output_vstream,
                         self.output_scratch[out_start..].as_mut_ptr().cast(),
                         self.result_bytes,
