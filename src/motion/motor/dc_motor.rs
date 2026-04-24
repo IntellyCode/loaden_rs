@@ -427,8 +427,6 @@ mod tests {
         }
         fn cleanup(&self, pins: &[u32]) { self.0.cleanup(pins); }
     }
-    unsafe impl Send for ArcFakeGpio {}
-    unsafe impl Sync for ArcFakeGpio {}
 
     // -----------------------------------------------------------------------
 
