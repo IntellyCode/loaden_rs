@@ -63,8 +63,7 @@ impl DCMotor {
             .find(|m| m.name == name)
             .ok_or_else(|| {
                 MotorError::Configuration(format!(
-                    "Motor '{}' not found in configuration.",
-                    name
+                    "Motor '{name}' not found in configuration."
                 ))
             })?;
 

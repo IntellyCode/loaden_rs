@@ -82,7 +82,7 @@ impl BaseDriver {
 
         // Mirror Python: if dc_pwm_source == "pca", set PCA frequency on init.
         if config.busses().dc_pwm_source == "pca" {
-            let freq = config.busses().dc_pwm_frequency as f64;
+            let freq = f64::from(config.busses().dc_pwm_frequency);
             hardware_context.pca().set_frequency(freq);
         }
 
@@ -373,8 +373,7 @@ mod tests {
         for name in WHEEL_ORDER {
             assert_eq!(
                 driver.current_speeds[name], 100.0,
-                "motor {} should be at 100",
-                name
+                "motor {name} should be at 100"
             );
         }
     }
@@ -391,8 +390,7 @@ mod tests {
         for name in WHEEL_ORDER {
             assert_eq!(
                 driver.current_speeds[name], 0.0,
-                "motor {} should be at 0",
-                name
+                "motor {name} should be at 0"
             );
         }
     }

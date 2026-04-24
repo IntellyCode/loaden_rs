@@ -72,7 +72,7 @@ mod tests {
         let mut caps: Capabilities = HashMap::new();
 
         for i in 0..3_u32 {
-            let op = null_op(&format!("op_{}", i));
+            let op = null_op(&format!("op_{i}"));
             caps.insert(i.to_string(), op);
         }
 

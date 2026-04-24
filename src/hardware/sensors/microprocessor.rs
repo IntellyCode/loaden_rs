@@ -45,14 +45,14 @@ impl Sensor for Microprocessor {
         // CPU percent — refresh once before reading.
         let mut sys = System::new();
         sys.refresh_cpu_usage();
-        let cpu_load = sys.global_cpu_info().cpu_usage() as f64;
+        let cpu_load = f64::from(sys.global_cpu_info().cpu_usage());
 
         // Temperature — first sensor component that exposes a temperature, or 0.0.
         let components = Components::new_with_refreshed_list();
         let temp = components
             .iter()
             .next()
-            .map(|c| c.temperature() as f64)
+            .map(|c| f64::from(c.temperature()))
             .unwrap_or(0.0);
 
         // Fan speed — sysinfo does not expose fan RPM in its public API;

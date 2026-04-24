@@ -215,19 +215,19 @@ mod tests {
 
     impl BaseDriverActions for SpyDriver {
         fn rotate(&mut self, speed: f64) {
-            self.last_call = Some(format!("rotate:{}", speed));
+            self.last_call = Some(format!("rotate:{speed}"));
         }
         fn strafe(&mut self, speed: f64) {
-            self.last_call = Some(format!("strafe:{}", speed));
+            self.last_call = Some(format!("strafe:{speed}"));
         }
         fn straight(&mut self, speed: f64) {
-            self.last_call = Some(format!("straight:{}", speed));
+            self.last_call = Some(format!("straight:{speed}"));
         }
         fn stop_all(&mut self) {
             self.last_call = Some("stop_all".to_string());
         }
         fn set_speeds(&mut self, fl: f64, fr: f64, bl: f64, br: f64) {
-            self.last_call = Some(format!("set_speeds:{},{},{},{}", fl, fr, bl, br));
+            self.last_call = Some(format!("set_speeds:{fl},{fr},{bl},{br}"));
         }
     }
 

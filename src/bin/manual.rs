@@ -42,7 +42,7 @@ fn main() {
         let module_levels: std::collections::HashMap<String, String> = log
             .module_levels
             .iter()
-            .map(|(k, v)| (k.clone(), format!("{:?}", v).to_uppercase()))
+            .map(|(k, v)| (k.clone(), format!("{v:?}").to_uppercase()))
             .collect();
         setup_logging(path, &level, Some(&log.mode), Some(&module_levels));
     }

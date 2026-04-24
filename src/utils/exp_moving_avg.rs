@@ -115,7 +115,7 @@ mod tests {
     fn test_sine() {
         let mut ema = EmaScalar::new(0.15, 10.0).unwrap();
         let signals: Vec<f64> = (0..40)
-            .map(|i| 10.0 + 5.0 * (i as f64 * 0.3).sin())
+            .map(|i| 10.0 + 5.0 * (f64::from(i) * 0.3).sin())
             .collect();
         let mut ema_values = Vec::new();
 

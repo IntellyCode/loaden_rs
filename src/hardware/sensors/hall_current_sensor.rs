@@ -122,9 +122,7 @@ mod tests {
         let expected = (AnalogIn::voltage_from(0) - zero_voltage) / sensitivity;
         assert!(
             (current - expected).abs() < 1e-10,
-            "current {} != expected {}",
-            current,
-            expected
+            "current {current} != expected {expected}"
         );
     }
 

@@ -47,7 +47,7 @@ impl St3215ServoMotor {
             .iter()
             .find(|s| s.name == name)
             .ok_or_else(|| {
-                MotorError::Configuration(format!("Servo '{}' not found in configuration.", name))
+                MotorError::Configuration(format!("Servo '{name}' not found in configuration."))
             })?;
 
         if servo_cfg.servo_type != "uart" {
@@ -58,19 +58,19 @@ impl St3215ServoMotor {
         }
 
         let id = servo_cfg.id.ok_or_else(|| {
-            MotorError::Configuration(format!("Servo '{}' missing id", name))
+            MotorError::Configuration(format!("Servo '{name}' missing id"))
         })?;
         let min_angle = servo_cfg.min_angle.ok_or_else(|| {
-            MotorError::Configuration(format!("Servo '{}' missing min_angle", name))
+            MotorError::Configuration(format!("Servo '{name}' missing min_angle"))
         })?;
         let max_angle = servo_cfg.max_angle.ok_or_else(|| {
-            MotorError::Configuration(format!("Servo '{}' missing max_angle", name))
+            MotorError::Configuration(format!("Servo '{name}' missing max_angle"))
         })?;
         let min_tick = servo_cfg.min_tick.ok_or_else(|| {
-            MotorError::Configuration(format!("Servo '{}' missing min_tick", name))
+            MotorError::Configuration(format!("Servo '{name}' missing min_tick"))
         })?;
         let max_tick = servo_cfg.max_tick.ok_or_else(|| {
-            MotorError::Configuration(format!("Servo '{}' missing max_tick", name))
+            MotorError::Configuration(format!("Servo '{name}' missing max_tick"))
         })?;
 
         Ok(Self {
@@ -121,17 +121,17 @@ impl St3215ServoMotor {
     }
 
     fn angle_to_pos(&self, angle: f64) -> i32 {
-        let tick = (angle - self.min_angle) * (self.max_tick - self.min_tick) as f64
+        let tick = (angle - self.min_angle) * f64::from(self.max_tick - self.min_tick)
             / (self.max_angle - self.min_angle)
-            + self.min_tick as f64;
-        let clamped = tick.max(self.min_tick as f64).min(self.max_tick as f64);
+            + f64::from(self.min_tick);
+        let clamped = tick.max(f64::from(self.min_tick)).min(f64::from(self.max_tick));
         clamped.round() as i32
     }
 
     fn pos_to_angle(&self, tick: i32) -> f64 {
         let clamped = tick.max(self.min_tick).min(self.max_tick);
-        (clamped - self.min_tick) as f64 * (self.max_angle - self.min_angle)
-            / (self.max_tick - self.min_tick) as f64
+        f64::from(clamped - self.min_tick) * (self.max_angle - self.min_angle)
+            / f64::from(self.max_tick - self.min_tick)
             + self.min_angle
     }
 
@@ -202,9 +202,9 @@ mod tests {
         min_tick: i32,
         max_tick: i32,
     ) -> i32 {
-        let tick = (angle - min_angle) * (max_tick - min_tick) as f64
+        let tick = (angle - min_angle) * f64::from(max_tick - min_tick)
             / (max_angle - min_angle)
-            + min_tick as f64;
+            + f64::from(min_tick);
         tick.round() as i32
     }
 

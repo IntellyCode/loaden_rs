@@ -16,7 +16,7 @@ impl PointProjector {
             (point.x as f32, point.y as f32),
             point.depth as f32,
         );
-        WorldPoint { x: x as f64, y: y as f64, z: z as f64 }
+        WorldPoint { x: f64::from(x), y: f64::from(y), z: f64::from(z) }
     }
 }
 

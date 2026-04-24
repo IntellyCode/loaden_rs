@@ -21,6 +21,6 @@ impl AnalogIn {
     ///
     /// Uses the same 0.000 125 V/LSB factor as the Python stub.
     pub fn voltage_from(raw: i32) -> f64 {
-        raw as f64 * 0.000_125
+        f64::from(raw) * 0.000_125
     }
 }
