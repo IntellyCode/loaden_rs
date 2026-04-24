@@ -22,7 +22,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use tracing::{debug, info};
+use tracing::{debug, info, warn};
 
 use crate::config::Config;
 use crate::hardware::HardwareContext;
@@ -51,6 +51,18 @@ pub const WHEEL_ORDER: [&str; 4] = ["fl_motor", "fr_motor", "bl_motor", "br_moto
 pub struct BaseDriver {
     motors: HashMap<String, DCMotor>,
     current_speeds: HashMap<String, f64>,
+    /// PCA9685 PWM channel indices for every motor PWM pin (both rpwm and lpwm
+    /// for all four motors).  Collected at construction time so the `Drop` impl
+    /// can zero them directly — bypassing the normal `drive()` path — even
+    /// during panic unwind when the `DCMotor` instances may be in an undefined
+    /// state.
+    ///
+    /// Only populated when the PWM source is `"pca"`.  Empty for `"gpio"`-backed
+    /// motors (GPIO PWM stops automatically when the `PwmPin` is dropped).
+    pca_motor_channels: Vec<usize>,
+    /// Shared hardware context retained so the `Drop` impl can acquire the PCA
+    /// mutex directly.
+    hardware_context: Option<Arc<HardwareContext>>,
 }
 
 impl BaseDriver {
@@ -68,9 +80,23 @@ impl BaseDriver {
         let mut motors: HashMap<String, DCMotor> = HashMap::new();
         let mut current_speeds: HashMap<String, f64> = HashMap::new();
 
+        // Collect PCA channel indices for the Drop safety net.
+        // Only relevant when dc_pwm_source == "pca"; left empty for GPIO.
+        let mut pca_motor_channels: Vec<usize> = Vec::new();
+        let is_pca = config.busses().dc_pwm_source == "pca";
+
         for name in WHEEL_ORDER {
             debug!(motor = name, "Registering motor");
             let motor = DCMotor::new(config, Arc::clone(&hardware_context), name)?;
+
+            // Record both PWM channel indices so Drop can zero them directly.
+            if is_pca {
+                if let Some(mc) = config.motors().iter().find(|m| m.name == name) {
+                    pca_motor_channels.push(mc.rpwm as usize);
+                    pca_motor_channels.push(mc.lpwm as usize);
+                }
+            }
+
             motors.insert(name.to_string(), motor);
             current_speeds.insert(name.to_string(), 0.0);
         }
@@ -81,12 +107,17 @@ impl BaseDriver {
         );
 
         // Mirror Python: if dc_pwm_source == "pca", set PCA frequency on init.
-        if config.busses().dc_pwm_source == "pca" {
+        if is_pca {
             let freq = f64::from(config.busses().dc_pwm_frequency);
             hardware_context.pca().set_frequency(freq);
         }
 
-        Ok(Self { motors, current_speeds })
+        Ok(Self {
+            motors,
+            current_speeds,
+            pca_motor_channels,
+            hardware_context: Some(hardware_context),
+        })
     }
 
     /// Test-only constructor that bypasses hardware init.
@@ -111,6 +142,8 @@ impl BaseDriver {
         Self {
             motors: HashMap::new(),
             current_speeds,
+            pca_motor_channels: Vec::new(),
+            hardware_context: None,
         }
     }
 
@@ -264,6 +297,52 @@ impl BaseDriver {
                 motor.start(value);
             }
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Drop — last-resort motor zeroing
+// ---------------------------------------------------------------------------
+
+impl Drop for BaseDriver {
+    /// Zero every motor PWM channel unconditionally.
+    ///
+    /// This is the "oh-shit" safety net: it fires even when the process is
+    /// unwinding from a panic, ensuring that PCA9685 channels do not stay at
+    /// whatever duty cycle was last written.
+    ///
+    /// Implementation notes
+    /// --------------------
+    /// * The whole body is wrapped in `std::panic::catch_unwind` so this `Drop`
+    ///   impl itself can never trigger a double-panic (which would abort the
+    ///   process with a confusing error message).
+    /// * Rather than calling the normal `stop_all()` path — which goes through
+    ///   the `DCMotor` lifecycle machinery and could re-panic if motors are in a
+    ///   bad state — we lock the PCA bus directly and write `0` to every
+    ///   recorded PWM channel index.
+    /// * If the PCA mutex is poisoned we log a warning and skip — we must not
+    ///   re-panic from inside `Drop`.
+    fn drop(&mut self) {
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let Some(hw) = &self.hardware_context else {
+                // Test-only instances have no hardware context — nothing to zero.
+                return;
+            };
+            if self.pca_motor_channels.is_empty() {
+                // GPIO-backed motors: their PwmPin Drop handles cleanup automatically.
+                return;
+            }
+            match hw.pca.lock() {
+                Ok(mut pca) => {
+                    for &ch in &self.pca_motor_channels {
+                        pca.channel_mut(ch).set_duty_cycle(0);
+                    }
+                }
+                Err(_) => {
+                    warn!("BaseDriver drop: pca mutex poisoned — cannot zero motor channels");
+                }
+            }
+        }));
     }
 }
 

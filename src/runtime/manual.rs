@@ -25,6 +25,16 @@
 //! is received.  This is expected and documented behaviour for the binary entry
 //! point.
 //!
+//! # Signal handling / shutdown
+//!
+//! `run()` installs a Ctrl+C (SIGINT) handler via the `ctrlc` crate.  The
+//! handler sets an `Arc<AtomicBool>` flag (`shutdown_requested`).  The main
+//! loop exits when either the `b_button` is pressed OR the Ctrl+C flag is set.
+//!
+//! After the loop, `run()` emits a final `Stop` instruction and then joins the
+//! background runners in reverse order.  The `Drop` impl on `BaseDriver` acts
+//! as a last-resort safety net and zeros motors even on panic unwind.
+//!
 //! # Shared instruction queue
 //!
 //! The `Executor` needs an `Arc<BaseDriverOperation>` in the `Capabilities` map
@@ -34,6 +44,7 @@
 //! `Arc<Mutex<driver>>`), so every `put()` from the executor is visible to
 //! the runner's `run_loop`.  See `BaseDriverOperation::new_with_shared_state`.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -44,6 +55,7 @@ use crate::config::Config;
 use crate::hardware::HardwareContext;
 use crate::input::{Controller, ControllerSignal};
 use crate::instructions::{BaseDriverActions, InstructionQueue};
+use crate::instructions::base_driver::Stop;
 use crate::motion::drivers::BaseDriver;
 use crate::parallel::{
     BaseDriverOperation,
@@ -52,7 +64,7 @@ use crate::parallel::{
     Context,
     Capabilities,
 };
-use crate::planning::ManualPlanner;
+use crate::planning::{Intent, ManualPlanner};
 use crate::processing::ControllerProcessor;
 use crate::runtime::executor::Executor;
 
@@ -105,6 +117,10 @@ pub struct ManualRobot {
     planner: ManualPlanner,
     controller_runner: OperationRunner,
     driver_runner: OperationRunner,
+    /// The capabilities key for the base driver — used when building the Stop intent.
+    base_op_id: String,
+    /// Set to `true` by the Ctrl+C handler; checked every loop iteration.
+    shutdown_requested: Arc<AtomicBool>,
 }
 
 impl ManualRobot {
@@ -169,7 +185,7 @@ impl ManualRobot {
         let mut capabilities = Capabilities::new();
         capabilities.insert(base_op_id.clone(), driver_for_caps);
         let executor = Executor::new(capabilities);
-        let planner = ManualPlanner::new(base_op_id);
+        let planner = ManualPlanner::new(base_op_id.clone());
 
         // Build OperationRunners (operations moved in on first run()).
         let controller_runner = OperationRunner::new(
@@ -192,6 +208,8 @@ impl ManualRobot {
             planner,
             controller_runner,
             driver_runner,
+            base_op_id,
+            shutdown_requested: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -199,7 +217,11 @@ impl ManualRobot {
     ///
     /// The loop exits when:
     ///   - The `b_button` in the controller snapshot is truthy (user requested stop), OR
-    ///   - The controller operation thread signals a stop (gamepad error / unplugged).
+    ///   - The Ctrl+C (SIGINT) flag is set by the installed signal handler.
+    ///
+    /// After the loop, a `Stop` instruction is dispatched so motors reach zero
+    /// before the driver thread is joined.  Runners are stopped in reverse order
+    /// (driver first, then controller).
     ///
     /// # Panics
     ///
@@ -218,9 +240,23 @@ impl ManualRobot {
 
         info!("ManualRobot running");
 
+        // Install SIGINT handler — sets the flag, does NOT abort immediately.
+        let flag = Arc::clone(&self.shutdown_requested);
+        ctrlc::set_handler(move || {
+            eprintln!("\nSIGINT received — requesting shutdown");
+            flag.store(true, Ordering::SeqCst);
+        })
+        .expect("installing Ctrl+C handler");
+
         let sleep_dur = Duration::from_secs_f64(self.config.sleep_time());
 
         loop {
+            // Ctrl+C takes precedence over any pending gamepad data.
+            if self.shutdown_requested.load(Ordering::SeqCst) {
+                info!("ManualRobot: shutdown flag set, exiting loop");
+                break;
+            }
+
             let Ok(snapshot) = self.context.read() else {
                 // Context not yet written — wait briefly and retry.
                 thread::sleep(Duration::from_millis(1));
@@ -241,6 +277,17 @@ impl ManualRobot {
             if sleep_dur > Duration::ZERO {
                 thread::sleep(sleep_dur);
             }
+        }
+
+        // Emit a final Stop so the driver thread processes zero speeds before
+        // being joined.  Errors are ignored — the Drop safety net on BaseDriver
+        // will zero motors regardless.
+        let mut stop_intent = Intent::new();
+        stop_intent.insert(self.base_op_id.clone(), vec![Box::new(Stop::new())]);
+        let _ = self.executor.execute(stop_intent);
+        // Give the driver thread one cycle to drain the queue.
+        if sleep_dur > Duration::ZERO {
+            thread::sleep(sleep_dur);
         }
 
         // Stop both runners in reverse order (driver first, then controller).

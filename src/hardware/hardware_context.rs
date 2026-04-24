@@ -23,7 +23,10 @@ use crate::hardware::camera::RealSenseCamera;
 /// which concrete buses are constructed, not a second impl type.
 pub struct HardwareContext {
     i2c: Mutex<Box<dyn I2c>>,
-    pca: Mutex<Box<dyn Pca9685>>,
+    /// PCA9685 PWM driver.  Exposed as `pub(crate)` so that `BaseDriver::drop`
+    /// can lock it directly with poison-error handling (the public `pca()`
+    /// accessor panics on poison, which is unsuitable for use in a `Drop` impl).
+    pub(crate) pca: Mutex<Box<dyn Pca9685>>,
     ads: Mutex<Box<dyn Ads1115>>,
     camera: Mutex<Box<dyn Camera>>,
     hailo: Mutex<Box<dyn VDevice>>,
