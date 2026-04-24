@@ -1,10 +1,14 @@
 mod fake;
 mod frame;
 pub mod intrinsics;
+#[cfg(feature = "hardware-realsense")]
+mod realsense;
 
 pub use fake::FakeCamera;
 pub use frame::{ColorFrame, DepthFrame, NumpyFrame};
 pub use intrinsics::{DistortionModel, Intrinsics};
+#[cfg(feature = "hardware-realsense")]
+pub use realsense::RealSenseCamera;
 
 /// `RealSense` camera abstraction.
 ///
