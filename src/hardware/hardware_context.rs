@@ -86,9 +86,7 @@ impl HardwareContext {
             servos: Mutex::new(Box::new(FakeSt3215::new())), // ST3215 explicitly skipped per user
             camera: Mutex::new(Box::new(RealSenseCamera::new())),
             hailo: Mutex::new(Box::new(FakeVDevice)), // Hailo inference is constructed separately in VisionOperation
-            gpio: Arc::new(Mutex::new(Box::new(
-                RpiGpio::new().expect("GPIO access — run as root or add user to gpio group"),
-            ))),
+            gpio: Arc::new(Mutex::new(Box::new(RpiGpio::new()))),
         }
     }
 }
