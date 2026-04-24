@@ -28,8 +28,13 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 tracing-appender = "0.2"
 pathfinding = "4"
 nalgebra = "0.33"
+pwm-pca9685 = { version = "1.0", optional = true }
+rppal = { version = "0.22", optional = true }
 
 [dev-dependencies]
 approx = "0.5"
 rand = "0.8"
 tempfile = "3"
+
+[features]
+hardware-rpi = ["dep:pwm-pca9685", "dep:rppal"]
