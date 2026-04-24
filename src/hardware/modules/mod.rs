@@ -15,6 +15,11 @@ mod pyrealsense;
 mod sim_flag;
 mod st3215;
 
+#[cfg(feature = "hardware-rpi")]
+mod ads_rpi;
+#[cfg(feature = "hardware-rpi")]
+mod bno_rpi;
+
 pub mod camera;
 
 pub use ads::*;
@@ -34,3 +39,8 @@ pub use pca_rpi::{RpiPca9685, RpiPcaChannel};
 pub use pyrealsense::*;
 pub use sim_flag::*;
 pub use st3215::*;
+
+#[cfg(feature = "hardware-rpi")]
+pub use ads_rpi::RpiAds1115;
+#[cfg(feature = "hardware-rpi")]
+pub use bno_rpi::RpiBno055;
