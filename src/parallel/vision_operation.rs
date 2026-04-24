@@ -92,13 +92,7 @@ impl VisionOperation {
 
         let Some(vision_cfg) = config.vision() else {
             warn!("VisionOperation: no 'vision' config block — running in stub mode");
-            return Self {
-                context,
-                hw,
-                pipeline: None,
-                frame_index: 0,
-                name: "VisionOperation".to_string(),
-            };
+            return Self::stub(context, hw);
         };
 
         // Setup camera.
@@ -134,13 +128,7 @@ impl VisionOperation {
                     path = %yolo_path.display(),
                     "VisionOperation: failed to load YOLO model — running in stub mode"
                 );
-                return Self {
-                    context,
-                    hw,
-                    pipeline: None,
-                    frame_index: 0,
-                    name: "VisionOperation".to_string(),
-                };
+                return Self::stub(context, hw);
             }
         };
 
@@ -153,13 +141,7 @@ impl VisionOperation {
                     path = %reid_path.display(),
                     "VisionOperation: failed to load ReID model — running in stub mode"
                 );
-                return Self {
-                    context,
-                    hw,
-                    pipeline: None,
-                    frame_index: 0,
-                    name: "VisionOperation".to_string(),
-                };
+                return Self::stub(context, hw);
             }
         };
 
@@ -200,6 +182,23 @@ impl VisionOperation {
             context,
             hw,
             pipeline: Some(pipeline),
+            frame_index: 0,
+            name: "VisionOperation".to_string(),
+        }
+    }
+
+    /// Construct a stub (no-pipeline) instance.
+    ///
+    /// Used as the common return path when either the config block is missing
+    /// or an ONNX model fails to load.
+    fn stub(
+        context: Arc<Context<HashMap<i32, HumanGuideWorldPoints>>>,
+        hw: Arc<HardwareContext>,
+    ) -> Self {
+        Self {
+            context,
+            hw,
+            pipeline: None,
             frame_index: 0,
             name: "VisionOperation".to_string(),
         }

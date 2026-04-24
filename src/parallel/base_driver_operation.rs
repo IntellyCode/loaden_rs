@@ -173,12 +173,14 @@ mod tests {
     // Spy driver shares its command log via Arc<Mutex<...>>
     // -----------------------------------------------------------------------
 
+    type SpySink = Arc<Mutex<Vec<(String, f64)>>>;
+
     struct SpyDriver {
-        commands: Arc<Mutex<Vec<(String, f64)>>>,
+        commands: SpySink,
     }
 
     impl SpyDriver {
-        fn new(log: Arc<Mutex<Vec<(String, f64)>>>) -> Self {
+        fn new(log: SpySink) -> Self {
             Self { commands: log }
         }
     }
@@ -201,8 +203,8 @@ mod tests {
         }
     }
 
-    fn make_op() -> (BaseDriverOperation, Arc<Mutex<Vec<(String, f64)>>>) {
-        let log: Arc<Mutex<Vec<(String, f64)>>> = Arc::new(Mutex::new(Vec::new()));
+    fn make_op() -> (BaseDriverOperation, SpySink) {
+        let log: SpySink = Arc::new(Mutex::new(Vec::new()));
         let driver: Box<dyn BaseDriverActions + Send> = Box::new(SpyDriver::new(Arc::clone(&log)));
         let op = BaseDriverOperation::new(driver, "test_base_driver");
         (op, log)
