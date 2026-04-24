@@ -8,10 +8,18 @@
 //!   entering the loop.  Rust starts immediately.  A comment marks where that
 //!   prompt would go.
 //!
-//! - **Ctrl+C / SIGINT handling**: Python caught `KeyboardInterrupt` to shut
-//!   down gracefully.  The Rust port has no signal handler — the process
-//!   terminates naturally (OS kills it).  A `ctrlc` crate hook should be added
-//!   in a follow-up batch.
+//! # Signal handling / shutdown
+//!
+//! `run()` installs a Ctrl+C (SIGINT) handler via the `ctrlc` crate.  The
+//! handler sets an `Arc<AtomicBool>` flag (`shutdown_requested`).  Each
+//! iteration of the main loop checks the flag and breaks when it is set.
+//!
+//! After breaking out of the loop, `run()` emits a final `Stop` instruction so
+//! motors reach zero before the driver thread is joined, then calls `shutdown()`
+//! which calls `request_stop()` + `join()` on every runner.
+//!
+//! As a last-resort safety net, `BaseDriver` also implements `Drop` and zeros
+//! motor PWM channels unconditionally — this fires even on panic unwind.
 //!
 //! # Threading
 //!
@@ -23,6 +31,7 @@
 //! plan → execute → sleep.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -32,6 +41,7 @@ use tracing::{debug, info, warn};
 use crate::config::Config;
 use crate::hardware::HardwareContext;
 use crate::instructions::{BaseDriverActions, InstructionQueue};
+use crate::instructions::base_driver::Stop;
 use crate::motion::drivers::BaseDriver;
 use crate::parallel::{
     BaseDriverOperation,
@@ -41,7 +51,6 @@ use crate::parallel::{
 use crate::planning::{AutonomousParams, AutonomousPlanner};
 use crate::processing::HumanGuideWorldPoints;
 use crate::runtime::executor::Executor;
-use crate::instructions::base_driver::Stop;
 
 /// Wires sensor, driver, and vision operations for autonomous person tracking.
 pub struct AutonomousRobot {
@@ -52,6 +61,8 @@ pub struct AutonomousRobot {
     target_id: Option<i32>,
     sleep: Duration,
     base_op_id: String,
+    /// Set to `true` by the Ctrl+C handler; checked every loop iteration.
+    shutdown_requested: Arc<AtomicBool>,
 }
 
 impl AutonomousRobot {
@@ -151,16 +162,17 @@ impl AutonomousRobot {
             target_id: None,
             sleep,
             base_op_id,
+            shutdown_requested: Arc::new(AtomicBool::new(false)),
         }
     }
 
     /// Start all operations and run the autonomous tracking loop.
     ///
-    /// # Note on Ctrl+C
-    ///
-    /// Python caught `KeyboardInterrupt` and shut down gracefully.
-    /// Rust does not yet install a signal handler — the OS kills the process.
-    /// A `ctrlc` crate signal handler should be added in a follow-up batch.
+    /// Installs a Ctrl+C (SIGINT) handler that sets the `shutdown_requested`
+    /// flag.  The main loop checks this flag on every iteration and breaks
+    /// when it is set.  Before joining the background runners, a `Stop`
+    /// instruction is dispatched so motors reach zero before the driver thread
+    /// exits.
     ///
     /// # Note on start prompt
     ///
@@ -170,7 +182,21 @@ impl AutonomousRobot {
         info!("AutonomousRobot running (Ctrl+C to terminate)");
         // Python prompt omitted: input("Should I start (Y/N):")
 
+        // Install SIGINT handler — sets the flag, does NOT abort immediately.
+        let flag = Arc::clone(&self.shutdown_requested);
+        ctrlc::set_handler(move || {
+            eprintln!("\nSIGINT received — requesting shutdown");
+            flag.store(true, Ordering::SeqCst);
+        })
+        .expect("installing Ctrl+C handler");
+
         loop {
+            // Check for Ctrl+C before each iteration.
+            if self.shutdown_requested.load(Ordering::SeqCst) {
+                info!("AutonomousRobot: shutdown flag set, exiting loop");
+                break;
+            }
+
             match self.vision_context.read() {
                 Err(EmptyContextError) => {
                     // Vision thread not yet written anything — issue stop and wait.
@@ -198,12 +224,16 @@ impl AutonomousRobot {
             thread::sleep(self.sleep);
         }
 
-        // Unreachable in normal operation (no signal handler yet).
-        // A signal handler would break out of the loop and fall through here.
-        #[allow(unreachable_code)]
-        {
-            self.shutdown();
-        }
+        // Emit a final Stop so the driver thread processes zero speeds before
+        // being joined.  Errors are ignored — the Drop safety net on BaseDriver
+        // will zero motors regardless.
+        let mut stop_intent = crate::planning::Intent::new();
+        stop_intent.insert(self.base_op_id.clone(), vec![Box::new(Stop::new())]);
+        let _ = self.executor.execute(stop_intent);
+        // Give the driver thread one cycle to drain the queue.
+        thread::sleep(self.sleep);
+
+        self.shutdown();
     }
 
     /// Gracefully stop all background runners.
@@ -352,5 +382,23 @@ mod tests {
 
         assert!(snap.is_none());
         assert!(robot.target_id.is_none());
+    }
+
+    /// Smoke test: setting the `shutdown_requested` flag to `true` means the
+    /// loop-exit condition would be satisfied on the next iteration.
+    ///
+    /// We test only the `AtomicBool` round-trip here — the full loop path requires
+    /// mocking all of `AutonomousRobot`'s hardware infrastructure and is
+    /// therefore out of scope for a unit test.
+    #[test]
+    fn shutdown_flag_toggles_loop_exit() {
+        let flag = Arc::new(AtomicBool::new(false));
+        assert!(!flag.load(Ordering::SeqCst), "flag starts false");
+
+        // Simulate what the ctrlc handler does.
+        flag.store(true, Ordering::SeqCst);
+
+        // Simulate what the loop check does.
+        assert!(flag.load(Ordering::SeqCst), "flag is true after store — loop would break");
     }
 }

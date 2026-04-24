@@ -22,6 +22,7 @@ name = "hw_probe"
 path = "src/bin/hw_probe.rs"
 
 [dependencies]
+ctrlc = "3.4"
 image = "0.25"
 imageproc = "0.24"
 ndarray = "0.16"
