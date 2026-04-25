@@ -74,7 +74,26 @@ impl BatchedHailoInferenceModel {
     /// Returns `InferenceError::Hailo(code)` on HailoRT failure.
     /// Returns `InferenceError::InvalidShape` if the HEF has no usable vstreams.
     pub fn new(hef_path: &Path, timeout_ms: u32) -> Result<Self, InferenceError> {
+        use hailort_sys::enums::{
+            HAILO_FORMAT_ORDER_HAILO_NMS, HAILO_FORMAT_ORDER_HAILO_NMS_BY_CLASS,
+            HAILO_FORMAT_ORDER_HAILO_NMS_BY_SCORE, HAILO_FORMAT_ORDER_HAILO_NMS_WITH_BYTE_MASK,
+        };
+
         let inner = HailoInferenceModel::new(hef_path, timeout_ms)?;
+
+        // Batched mode assumes a fixed-size float32 NHWC output (e.g. an OSNet
+        // embedding vector); NMS-formatted outputs would have a variable
+        // record-count layout that this batched path does not understand.
+        let order = inner.output_order;
+        if order == HAILO_FORMAT_ORDER_HAILO_NMS
+            || order == HAILO_FORMAT_ORDER_HAILO_NMS_BY_CLASS
+            || order == HAILO_FORMAT_ORDER_HAILO_NMS_BY_SCORE
+            || order == HAILO_FORMAT_ORDER_HAILO_NMS_WITH_BYTE_MASK
+        {
+            return Err(InferenceError::InvalidShape(
+                "BatchedHailoInferenceModel does not support NMS-formatted HEFs".into(),
+            ));
+        }
 
         let frame_bytes = inner.input_buffer.len();
         let result_bytes = inner.output_buffer.len();
