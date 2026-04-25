@@ -26,20 +26,20 @@ use hailort_sys::{
         HAILO_SCHEDULING_ALGORITHM_ROUND_ROBIN, HAILO_VSTREAM_STATS_NONE,
     },
     ffi::{
-        hailo_activate_network_group, hailo_configure_vdevice, hailo_create_hef_file,
+        hailo_configure_vdevice, hailo_create_hef_file,
         hailo_create_input_vstreams, hailo_create_output_vstreams, hailo_create_vdevice,
-        hailo_deactivate_network_group, hailo_hef_get_all_vstream_infos,
+        hailo_hef_get_all_vstream_infos,
         hailo_init_configure_params_by_vdevice, hailo_init_vdevice_params,
         hailo_release_hef, hailo_release_input_vstreams, hailo_release_output_vstreams,
         hailo_release_vdevice, hailo_vstream_read_raw_buffer, hailo_vstream_write_raw_buffer,
     },
     handles::{
-        hailo_activated_network_group, hailo_configured_network_group, hailo_hef,
+        hailo_configured_network_group, hailo_hef,
         hailo_input_vstream, hailo_output_vstream, hailo_vdevice,
     },
     status::HAILO_SUCCESS,
     types::{
-        hailo_activate_network_group_params_t, hailo_format_t, hailo_input_vstream_params_by_name_t,
+        hailo_format_t, hailo_input_vstream_params_by_name_t,
         hailo_output_vstream_params_by_name_t, hailo_vdevice_params_t, hailo_vstream_info_t,
         hailo_vstream_params_t,
     },
@@ -87,17 +87,19 @@ fn default_vstream_params(format: hailo_format_t, timeout_ms: u32) -> hailo_vstr
 ///
 /// # Lifecycle
 ///
-/// 1. `new()` opens the VDevice, loads the HEF, configures and activates the
-///    network group, and creates one input + one output virtual stream.
+/// 1. `new()` opens the VDevice (with the round-robin scheduler enabled), loads
+///    the HEF, configures the network group, and creates one input + one output
+///    virtual stream. With the scheduler active, HailoRT activates core-ops
+///    implicitly on first vstream use — explicit activate/deactivate is illegal.
 /// 2. `infer()` writes one frame and reads back outputs.
 /// 3. `close()` / `Drop` releases all HailoRT resources in reverse order.
 pub struct HailoInferenceModel {
     pub(super) vdevice: hailo_vdevice,
     pub(super) hef: hailo_hef,
-    /// Kept alive to satisfy HailoRT lifetime requirements for `activated_group`.
+    /// Kept alive for the lifetime of the vstreams; under scheduler-driven
+    /// activation, HailoRT manages activate/deactivate internally.
     #[allow(dead_code)]
     pub(super) configured_group: hailo_configured_network_group,
-    pub(super) activated_group: hailo_activated_network_group,
     pub(super) input_vstream: hailo_input_vstream,
     pub(super) output_vstream: hailo_output_vstream,
     /// Pre-allocated flat input buffer (H × W × C bytes, u8).
@@ -212,18 +214,11 @@ impl HailoInferenceModel {
         // SAFETY: hailo_configure_vdevice filled the first `ng_count` elements.
         let configured_group = unsafe { ng_buf[0].assume_init() };
 
-        // ---------- 4. Activate first network group ----------
-        let activated_group = unsafe {
-            // SAFETY: `configured_group` is a live handle produced by
-            // `hailo_configure_vdevice`; null params selects defaults.
-            let mut handle = MaybeUninit::<hailo_activated_network_group>::uninit();
-            check(hailo_activate_network_group(
-                configured_group,
-                std::ptr::null_mut::<hailo_activate_network_group_params_t>(),
-                handle.as_mut_ptr(),
-            ))?;
-            handle.assume_init()
-        };
+        // ---------- 4. (Scheduler-driven activation) ----------
+        // The vdevice was created with HAILO_SCHEDULING_ALGORITHM_ROUND_ROBIN,
+        // so HailoRT activates the core-op implicitly when vstreams are used.
+        // Explicit `hailo_activate_network_group` returns
+        // HAILO_INVALID_OPERATION in this mode and must NOT be called.
 
         // ---------- 5. Query vstream shapes from HEF ----------
         // Allocate the buffer without relying on Copy for hailo_vstream_info_t.
@@ -324,7 +319,6 @@ impl HailoInferenceModel {
             vdevice,
             hef,
             configured_group,
-            activated_group,
             input_vstream,
             output_vstream,
             input_buffer: vec![0u8; input_size],
@@ -438,7 +432,9 @@ impl InferenceModel for HailoInferenceModel {
             // HailoRT 4.23 uses plural release functions that take a pointer + count.
             hailo_release_output_vstreams(&self.output_vstream as *const _, 1);
             hailo_release_input_vstreams(&self.input_vstream as *const _, 1);
-            hailo_deactivate_network_group(self.activated_group);
+            // No explicit deactivate: scheduler-driven activation means HailoRT
+            // tears down the core-op when the configured group is released
+            // (which happens as part of `hailo_release_vdevice`).
             hailo_release_hef(self.hef);
             hailo_release_vdevice(self.vdevice);
         }
