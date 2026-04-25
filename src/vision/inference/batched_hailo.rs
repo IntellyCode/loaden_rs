@@ -12,8 +12,11 @@
 #![allow(unsafe_code)]
 
 use std::path::Path;
+use std::sync::Arc;
 
 use ndarray::{Array, Axis, IxDyn};
+
+use crate::hardware::HardwareContext;
 
 use hailort_sys::{
     ffi::{hailo_vstream_read_raw_buffer, hailo_vstream_write_raw_buffer},
@@ -73,13 +76,17 @@ impl BatchedHailoInferenceModel {
     /// # Errors
     /// Returns `InferenceError::Hailo(code)` on HailoRT failure.
     /// Returns `InferenceError::InvalidShape` if the HEF has no usable vstreams.
-    pub fn new(hef_path: &Path, timeout_ms: u32) -> Result<Self, InferenceError> {
+    pub fn new(
+        hef_path: &Path,
+        hw: Arc<HardwareContext>,
+        timeout_ms: u32,
+    ) -> Result<Self, InferenceError> {
         use hailort_sys::enums::{
             HAILO_FORMAT_ORDER_HAILO_NMS, HAILO_FORMAT_ORDER_HAILO_NMS_BY_CLASS,
             HAILO_FORMAT_ORDER_HAILO_NMS_BY_SCORE, HAILO_FORMAT_ORDER_HAILO_NMS_WITH_BYTE_MASK,
         };
 
-        let inner = HailoInferenceModel::new(hef_path, timeout_ms)?;
+        let inner = HailoInferenceModel::new(hef_path, hw, timeout_ms)?;
 
         // Batched mode assumes a fixed-size float32 NHWC output (e.g. an OSNet
         // embedding vector); NMS-formatted outputs would have a variable

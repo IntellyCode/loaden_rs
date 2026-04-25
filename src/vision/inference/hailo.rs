@@ -15,6 +15,7 @@
 use std::ffi::CString;
 use std::mem::MaybeUninit;
 use std::path::Path;
+use std::sync::Arc;
 
 use ndarray::{Array, IxDyn};
 
@@ -25,28 +26,29 @@ use hailort_sys::{
         HAILO_FORMAT_ORDER_HAILO_NMS_BY_CLASS, HAILO_FORMAT_ORDER_HAILO_NMS_BY_SCORE,
         HAILO_FORMAT_ORDER_HAILO_NMS_WITH_BYTE_MASK, HAILO_FORMAT_ORDER_NHWC,
         HAILO_FORMAT_TYPE_FLOAT32, HAILO_FORMAT_TYPE_UINT8, HAILO_H2D_STREAM,
-        HAILO_PIPELINE_ELEM_STATS_NONE, HAILO_SCHEDULING_ALGORITHM_ROUND_ROBIN,
-        HAILO_VSTREAM_STATS_NONE,
+        HAILO_PIPELINE_ELEM_STATS_NONE, HAILO_VSTREAM_STATS_NONE,
     },
     ffi::{
         hailo_configure_vdevice, hailo_create_hef_file,
-        hailo_create_input_vstreams, hailo_create_output_vstreams, hailo_create_vdevice,
+        hailo_create_input_vstreams, hailo_create_output_vstreams,
         hailo_get_output_vstream_frame_size, hailo_hef_get_all_vstream_infos,
-        hailo_init_configure_params_by_vdevice, hailo_init_vdevice_params,
+        hailo_init_configure_params_by_vdevice,
         hailo_release_hef, hailo_release_input_vstreams, hailo_release_output_vstreams,
-        hailo_release_vdevice, hailo_vstream_read_raw_buffer, hailo_vstream_write_raw_buffer,
+        hailo_vstream_read_raw_buffer, hailo_vstream_write_raw_buffer,
     },
     handles::{
         hailo_configured_network_group, hailo_hef,
-        hailo_input_vstream, hailo_output_vstream, hailo_vdevice,
+        hailo_input_vstream, hailo_output_vstream,
     },
     status::HAILO_SUCCESS,
     types::{
         hailo_bbox_float32_t, hailo_format_t, hailo_format_order_t,
         hailo_input_vstream_params_by_name_t, hailo_output_vstream_params_by_name_t,
-        hailo_vdevice_params_t, hailo_vstream_info_t, hailo_vstream_params_t,
+        hailo_vstream_info_t, hailo_vstream_params_t,
     },
 };
+
+use crate::hardware::HardwareContext;
 
 use super::base::{InferenceError, InferenceModel};
 
@@ -107,7 +109,11 @@ fn default_vstream_params(format: hailo_format_t, timeout_ms: u32) -> hailo_vstr
 /// 2. `infer()` writes one frame and reads back outputs.
 /// 3. `close()` / `Drop` releases all HailoRT resources in reverse order.
 pub struct HailoInferenceModel {
-    pub(super) vdevice: hailo_vdevice,
+    /// Shared `HardwareContext` — keeps the underlying `RpiVDevice` alive for
+    /// the lifetime of this model.  We do NOT own or release the VDevice
+    /// ourselves; only the shared `HardwareContext` does.
+    #[allow(dead_code)]
+    pub(super) hw: Arc<HardwareContext>,
     pub(super) hef: hailo_hef,
     /// Kept alive for the lifetime of the vstreams; under scheduler-driven
     /// activation, HailoRT manages activate/deactivate internally.
@@ -150,27 +156,17 @@ impl HailoInferenceModel {
     /// # Errors
     /// Returns `InferenceError::Hailo(code)` for any non-zero `hailo_status`.
     /// Returns `InferenceError::InvalidShape` if the HEF has no usable vstreams.
-    pub fn new(hef_path: &Path, timeout_ms: u32) -> Result<Self, InferenceError> {
-        // ---------- 1. VDevice ----------
-        let mut vdevice_params: hailo_vdevice_params_t = unsafe {
-            // SAFETY: `hailo_init_vdevice_params` fills a fully owned, stack-allocated
-            // struct via its out-pointer.  The pointer is valid for the duration of the call.
-            let mut p = MaybeUninit::<hailo_vdevice_params_t>::uninit();
-            check(hailo_init_vdevice_params(p.as_mut_ptr()))?;
-            p.assume_init()
-        };
-        vdevice_params.scheduling_algorithm = HAILO_SCHEDULING_ALGORITHM_ROUND_ROBIN;
-
-        let vdevice = unsafe {
-            // SAFETY: `vdevice_params` is fully initialised; the out-pointer receives
-            // a newly allocated handle that we are responsible for releasing.
-            let mut handle = MaybeUninit::<hailo_vdevice>::uninit();
-            check(hailo_create_vdevice(
-                &mut vdevice_params as *mut _,
-                handle.as_mut_ptr(),
-            ))?;
-            handle.assume_init()
-        };
+    pub fn new(
+        hef_path: &Path,
+        hw: Arc<HardwareContext>,
+        timeout_ms: u32,
+    ) -> Result<Self, InferenceError> {
+        // ---------- 1. Acquire the shared VDevice ----------
+        // Mirrors Python's `with hardware_context.hailo_bus() as vdevice:` —
+        // the lock is held for the duration of HEF configuration / vstream
+        // creation, then dropped at the end of `new()`.  The `Arc<HardwareContext>`
+        // keeps the underlying `RpiVDevice` alive for the model's lifetime.
+        let (_hailo_guard, vdevice) = hw.hailo_raw();
 
         // ---------- 2. HEF ----------
         let c_path = CString::new(
@@ -387,8 +383,13 @@ impl HailoInferenceModel {
             output_elems * std::mem::size_of::<f32>()
         };
 
+        // Drop the hailo lock guard explicitly here — Python releases the
+        // bus lock as soon as `create_infer_model` returns, before the
+        // HailoInferenceModel constructor finishes.
+        drop(_hailo_guard);
+
         Ok(Self {
-            vdevice,
+            hw,
             hef,
             configured_group,
             input_vstream,
@@ -543,11 +544,10 @@ impl InferenceModel for HailoInferenceModel {
             // HailoRT 4.23 uses plural release functions that take a pointer + count.
             hailo_release_output_vstreams(&self.output_vstream as *const _, 1);
             hailo_release_input_vstreams(&self.input_vstream as *const _, 1);
-            // No explicit deactivate: scheduler-driven activation means HailoRT
-            // tears down the core-op when the configured group is released
-            // (which happens as part of `hailo_release_vdevice`).
+            // The VDevice itself is owned by the shared `HardwareContext` —
+            // do NOT release it here.  The configured network group is released
+            // implicitly when its parent VDevice is released (on shutdown).
             hailo_release_hef(self.hef);
-            hailo_release_vdevice(self.vdevice);
         }
     }
 }

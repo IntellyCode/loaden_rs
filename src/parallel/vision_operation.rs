@@ -73,7 +73,11 @@ use crate::vision::inference::{BatchedHailoInferenceModel, HailoInferenceModel};
 ///
 /// Returns `None` if the file is missing or the model fails to initialise
 /// (stub mode — no crash).
-fn load_yolo(path: &Path) -> Option<Box<dyn InferenceModel + Send>> {
+fn load_yolo(
+    path: &Path,
+    #[cfg(all(not(feature = "simulate"), target_os = "linux"))] hw: Arc<HardwareContext>,
+    #[cfg(feature = "simulate")] _hw: Arc<HardwareContext>,
+) -> Option<Box<dyn InferenceModel + Send>> {
     #[cfg(feature = "simulate")]
     {
         OnnxInferenceModel::new(path)
@@ -85,7 +89,7 @@ fn load_yolo(path: &Path) -> Option<Box<dyn InferenceModel + Send>> {
     }
     #[cfg(all(not(feature = "simulate"), target_os = "linux"))]
     {
-        HailoInferenceModel::new(path, 10_000)
+        HailoInferenceModel::new(path, hw, 10_000)
             .map_err(|e| {
                 warn!(error = %e, path = %path.display(), "VisionOperation: failed to load YOLO HEF model — running in stub mode");
             })
@@ -97,7 +101,11 @@ fn load_yolo(path: &Path) -> Option<Box<dyn InferenceModel + Send>> {
 /// Load the ReID (OSNet) model from `path`.
 ///
 /// Returns `None` if the file is missing or the model fails to initialise.
-fn load_osnet(path: &Path) -> Option<Box<dyn InferenceModel + Send>> {
+fn load_osnet(
+    path: &Path,
+    #[cfg(all(not(feature = "simulate"), target_os = "linux"))] hw: Arc<HardwareContext>,
+    #[cfg(feature = "simulate")] _hw: Arc<HardwareContext>,
+) -> Option<Box<dyn InferenceModel + Send>> {
     #[cfg(feature = "simulate")]
     {
         BatchedOnnxInferenceModel::new(path, 8)
@@ -109,7 +117,7 @@ fn load_osnet(path: &Path) -> Option<Box<dyn InferenceModel + Send>> {
     }
     #[cfg(all(not(feature = "simulate"), target_os = "linux"))]
     {
-        BatchedHailoInferenceModel::new(path, 10_000)
+        BatchedHailoInferenceModel::new(path, hw, 10_000)
             .map_err(|e| {
                 warn!(error = %e, path = %path.display(), "VisionOperation: failed to load ReID HEF model — running in stub mode");
             })
@@ -196,12 +204,12 @@ impl VisionOperation {
 
         // Load inference models — fall back to stub on error.
         let yolo_path = PathBuf::from(&vision_cfg.inference.model);
-        let Some(inference) = load_yolo(&yolo_path) else {
+        let Some(inference) = load_yolo(&yolo_path, Arc::clone(&hw)) else {
             return Self::stub(context, hw);
         };
 
         let reid_path = PathBuf::from(&vision_cfg.reid.model);
-        let Some(osnet) = load_osnet(&reid_path) else {
+        let Some(osnet) = load_osnet(&reid_path, Arc::clone(&hw)) else {
             return Self::stub(context, hw);
         };
 

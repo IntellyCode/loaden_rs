@@ -2,12 +2,12 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use tracing::warn;
 
-use super::modules::{Ads1115, Camera, FakeI2c, FakeVDevice, Gpio, I2c, Pca9685, VDevice};
+use super::modules::{Ads1115, Camera, FakeI2c, Gpio, I2c, Pca9685, VDevice};
 #[cfg(feature = "simulate")]
-use super::modules::{FakeAds1115, FakeCamera, FakeGpio, FakePca9685};
+use super::modules::{FakeAds1115, FakeCamera, FakeGpio, FakePca9685, FakeVDevice};
 
 #[cfg(all(not(feature = "simulate"), target_os = "linux"))]
-use super::modules::{RpiAds1115, RpiGpio, RpiPca9685};
+use super::modules::{RpiAds1115, RpiGpio, RpiPca9685, RpiVDevice};
 #[cfg(all(not(feature = "simulate"), target_os = "linux"))]
 use crate::hardware::camera::RealSenseCamera;
 
@@ -75,7 +75,9 @@ impl HardwareContext {
                 RpiAds1115::new(1, 0x48).expect("ADS1115 @ 0x48 on I2C bus 1"),
             )),
             camera: Mutex::new(Box::new(RealSenseCamera::new())),
-            hailo: Mutex::new(Box::new(FakeVDevice)), // Hailo inference is constructed separately in VisionOperation
+            // One shared Hailo VDevice — `HailoInferenceModel` instances acquire
+            // the mutex during construction to load their HEFs against this handle.
+            hailo: Mutex::new(Box::new(RpiVDevice::new())),
             gpio: Arc::new(Mutex::new(Box::new(RpiGpio::new()))),
         }
     }
@@ -114,6 +116,32 @@ impl HardwareContext {
     /// Panics if the hailo mutex is poisoned.
     pub fn hailo(&self) -> MutexGuard<'_, Box<dyn VDevice>> {
         self.hailo.lock().expect("hailo mutex poisoned")
+    }
+
+    /// Acquire the Hailo bus and return the raw `hailo_vdevice` handle along
+    /// with the lock guard.  Real-hardware only — used by `HailoInferenceModel`
+    /// during HEF configuration.  The caller must keep the guard alive for the
+    /// duration of any HailoRT call that uses the handle.
+    ///
+    /// # Panics
+    /// Panics if the hailo mutex is poisoned, or if the contained `VDevice`
+    /// is not an `RpiVDevice` (which would indicate a wiring bug — only
+    /// `RpiVDevice` is constructed on real hardware).
+    #[cfg(all(not(feature = "simulate"), target_os = "linux"))]
+    pub fn hailo_raw(
+        &self,
+    ) -> (
+        MutexGuard<'_, Box<dyn VDevice>>,
+        hailort_sys::handles::hailo_vdevice,
+    ) {
+        let guard = self.hailo.lock().expect("hailo mutex poisoned");
+        // SAFETY-equivalent: real-hw `HardwareContext::new()` only stores an
+        // `RpiVDevice` in this slot.  Downcast via raw pointer cast on the
+        // trait object's data pointer would be unsafe; instead use a typed
+        // helper trait.  Simpler approach: expose `as_raw()` via a separate
+        // accessor trait method.
+        let raw = (**guard).as_raw_hailo();
+        (guard, raw)
     }
 
     /// Acquire the ADS bus with an optional gain override applied before
