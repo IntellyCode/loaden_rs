@@ -168,9 +168,13 @@ impl HailoInferenceModel {
             // SAFETY: both `vdevice` and `hef` are live valid handles; the struct is
             // fully initialised by this call.
             let mut p = MaybeUninit::uninit();
+            // NOTE: the actual C signature is `(hef, vdevice, params)` — the
+            // first two arguments are reversed compared to most other VDevice
+            // APIs in HailoRT. Mismatching this order was the original cause
+            // of the segfault inside `libhailort.so`'s protobuf parser.
             check(hailo_init_configure_params_by_vdevice(
-                vdevice,
                 hef,
+                vdevice,
                 p.as_mut_ptr(),
             ))?;
             p.assume_init()
@@ -270,8 +274,8 @@ impl HailoInferenceModel {
 
         // Compute flat byte sizes from 3D image shapes.
         // SAFETY: `shape` union field is valid for normal (non-NMS) vstreams.
-        let in_shape = unsafe { in_info.shape.shape };
-        let out_shape_3d = unsafe { out_info.shape.shape };
+        let in_shape = unsafe { in_info.__bindgen_anon_1.shape };
+        let out_shape_3d = unsafe { out_info.__bindgen_anon_1.shape };
 
         let input_size =
             (in_shape.height as usize) * (in_shape.width as usize) * (in_shape.features as usize);
