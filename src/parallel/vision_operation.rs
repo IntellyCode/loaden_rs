@@ -52,7 +52,6 @@ use crate::hardware::HardwareContext;
 use crate::parallel::context::Context;
 use crate::parallel::operation::Operation;
 use crate::processing::{DataProcessor, HumanGuideWorldPoints, VisionProcessor};
-use crate::guiding::HistogramGuiderParams;
 use crate::hardware::camera::{ColorFrame, DepthFrame};
 use crate::vision::{ByteTrack, IdentityGallery, PersonTrackMap};
 use crate::vision::inference::{InferenceModel};
@@ -193,17 +192,14 @@ impl VisionOperation {
         // Read depth intrinsics (after setup).
         let depth_intrinsics = hw.camera().depth_intrinsics();
 
-        // Build VisionProcessor.
-        // TODO(task#16/vfh-port): HistogramGuider is being replaced by VfhGuider;
-        // until VfhGuider is ported, we supply HistogramGuiderParams from the
-        // guider_config trim fields and a fixed bin count / epsilon.
-        let processor_params = HistogramGuiderParams {
-            depth_bins: 64,
-            top_trim_percent: vision_cfg.processor.guider_config.top_trim_percent as f32,
-            bottom_trim_percent: vision_cfg.processor.guider_config.bottom_trim_percent as f32,
-            empty_bin_epsilon: 1e-6_f32,
-        };
-        let vision_processor = VisionProcessor::new(processor_params, depth_intrinsics);
+        // Build VisionProcessor using VfhGuider and DepthFromPercentileAvg as
+        // configured by the vision processor schema.
+        let vision_processor = VisionProcessor::new(
+            &vision_cfg.processor,
+            depth_intrinsics,
+            vision_cfg.camera.height as usize,
+            vision_cfg.camera.width as usize,
+        );
 
         // Load inference models — fall back to stub on error.
         let yolo_path = PathBuf::from(&vision_cfg.inference.model);
