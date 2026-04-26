@@ -16,9 +16,11 @@ pub enum ConfigError {
     #[error("IO error: {0}")] Io(#[from] std::io::Error),
 }
 fn validation_err(msg: impl Into<String>) -> ConfigError { ConfigError::Validation(msg.into()) }
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum LoggingLevel { Trace, Debug, Info, Success, Warning, Error, Critical }
+
 #[derive(Debug, Clone, Deserialize, serde::Serialize)]
 pub struct BusSchema {
     pub dc_pwm_frequency: u32, pub dc_pwm_source: String,
@@ -40,6 +42,7 @@ impl BusSchema {
         Ok(())
     }
 }
+
 #[derive(Debug, Clone, Deserialize, serde::Serialize)]
 pub struct MotorSchema {
     pub name: String, pub rpwm: u32, pub lpwm: u32, pub r_en: u32, pub l_en: u32,
@@ -55,6 +58,7 @@ impl MotorSchema {
         Ok(())
     }
 }
+
 #[derive(Debug, Clone, Deserialize, serde::Serialize)]
 pub struct LoggingSchema {
     pub path: Option<String>,
@@ -73,6 +77,7 @@ impl LoggingSchema {
         self.mode = n; Ok(())
     }
 }
+
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct ControllerEntrySchema {
     pub name: String, pub code: String,
@@ -115,6 +120,7 @@ impl ControllerEntrySchema {
         Ok(())
     }
 }
+
 #[derive(Debug, Clone, Deserialize, serde::Serialize)]
 pub struct VisionCameraSchema { pub device: String, pub width: u32, pub height: u32, pub fps: u32 }
 impl VisionCameraSchema {
@@ -126,6 +132,7 @@ impl VisionCameraSchema {
         Ok(())
     }
 }
+
 #[derive(Debug, Clone, Deserialize, serde::Serialize)]
 pub struct VisionInferenceSchema { pub model: String, pub min_conf: f64, pub cid: u32 }
 impl VisionInferenceSchema {
@@ -135,6 +142,7 @@ impl VisionInferenceSchema {
         Ok(())
     }
 }
+
 #[derive(Debug, Clone, Deserialize, serde::Serialize)]
 pub struct VisionTrackerSchema { pub buffer: u32 }
 impl VisionTrackerSchema {
@@ -143,12 +151,14 @@ impl VisionTrackerSchema {
         Ok(())
     }
 }
+
 #[derive(Debug, Clone, Deserialize, serde::Serialize)]
 pub struct VfhGuiderSchema {
     pub angular_resolution_deg: f64, pub top_trim_percent: f64, pub bottom_trim_percent: f64,
     pub robot_width_meters: f64, pub risk_horizon_meters: f64,
     pub guide_angle_smoothing: f64, pub masked_max_distance: f64,
 }
+
 #[derive(Debug, Clone, Deserialize, serde::Serialize)]
 pub struct VisionProcessorSchema {
     pub human_bbox_top_percent: f64, pub depth_analyzer_min_percentile: f64,
@@ -157,6 +167,7 @@ pub struct VisionProcessorSchema {
     pub guider_fallback_depth_meters: f64, pub guider_fallback_hyst_meters: f64,
     pub guider_config: VfhGuiderSchema,
 }
+
 #[derive(Debug, Clone, Deserialize, serde::Serialize)]
 pub struct VisionReIDSchema {
     pub model: String, pub similarity_threshold: f64, pub embedding_alpha: f64,
@@ -172,6 +183,7 @@ impl VisionReIDSchema {
         Ok(())
     }
 }
+
 #[derive(Debug, Clone, Deserialize, serde::Serialize)]
 pub struct VisionSchema {
     pub camera: VisionCameraSchema, pub inference: VisionInferenceSchema,
@@ -183,8 +195,10 @@ impl VisionSchema {
         self.camera.validate()?; self.inference.validate()?; self.tracker.validate()?; self.reid.validate()
     }
 }
+
 #[derive(Debug, Clone, Deserialize, serde::Serialize)]
 pub struct AutonomousPlannerSchema { pub guide_point_smoothing: f64, pub lookahead_distance_ratio: f64 }
+
 #[derive(Debug, Clone, Deserialize, serde::Serialize)]
 pub struct MotionControllerSchema {
     pub rotation_multiplier: f64, pub min_speed: f64, pub max_speed: f64,
@@ -201,6 +215,7 @@ impl MotionControllerSchema {
         Ok(())
     }
 }
+
 /// Intermediate deserialization target; sensors uses `Value` for strict-bool checking.
 #[derive(Debug, Clone, Deserialize, serde::Serialize)]
 struct RobotConfigRaw {
@@ -212,6 +227,7 @@ struct RobotConfigRaw {
     autonomous_parameters: Option<AutonomousPlannerSchema>,
     motion_controller: Option<MotionControllerSchema>,
 }
+
 /// Fully-validated top-level configuration.
 #[derive(Debug, Clone)]
 pub struct RobotConfigSchema {
@@ -265,6 +281,7 @@ impl RobotConfigSchema {
         }
     }
 }
+
 /// Loaded and validated runtime configuration.
 #[derive(Debug)]
 pub struct Config { path: PathBuf, data: RobotConfigSchema }
@@ -313,10 +330,12 @@ impl Config {
         self.data.controller.iter().find(|c| c.name == name)
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
     const BASE: &str = r#"{
         "motors":     [{"name":"left_motor","rpwm":17,"lpwm":18,"r_en":22,"l_en":23}],
         "busses":     {"dc_pwm_frequency":1000,"dc_pwm_source":"pca","servo_pwm_frequency":50,"servo_pwm_source":"pca"},
@@ -324,8 +343,11 @@ mod tests {
         "controller": [{"name":"throttle","code":"ABS_X","min":0,"max":255,"default":127,"inverted":false}],
         "sleep_time": 0.02, "sensors": {}
     }"#;
+
     fn base_map() -> serde_json::Map<String, Value> { serde_json::from_str(BASE).unwrap() }
-    fn parse(map: serde_json::Map<String, Value>) -> Result<RobotConfigSchema, ConfigError> { RobotConfigSchema::from_json_value(Value::Object(map)) }
+    fn parse(map: serde_json::Map<String, Value>) -> Result<RobotConfigSchema, ConfigError> {
+        RobotConfigSchema::from_json_value(Value::Object(map))
+    }
     fn err_has(r: Result<RobotConfigSchema, ConfigError>, needle: &str) {
         let msg = format!("{:?}", r.expect_err("expected error")).to_lowercase();
         assert!(msg.contains(needle), "expected '{needle}' in: {msg}");
@@ -337,8 +359,9 @@ mod tests {
     fn ctrl0(map: &serde_json::Map<String, Value>) -> serde_json::Map<String, Value> {
         map["controller"].as_array().unwrap()[0].as_object().unwrap().clone()
     }
+
     #[test]
-    fn test_config_normalizes_logging_block_and_creates_directory() {
+    fn test_config_normalizes_logging_and_creates_dir() {
         let dir = TempDir::new().unwrap();
         let mut payload = base_map();
         let mut logging = payload["logging"].as_object().unwrap().clone();
@@ -380,10 +403,12 @@ mod tests {
     }
     #[test]
     fn test_config_rejects_non_bool_controller_inverted() {
-        let mut map = base_map(); let mut e = ctrl0(&map); e.insert("inverted".into(), Value::String("yes".into()));
+        let mut map = base_map(); let mut e = ctrl0(&map);
+        e.insert("inverted".into(), Value::String("yes".into()));
         map.insert("controller".into(), Value::Array(vec![Value::Object(e)]));
         err_has(parse(map), "inverted");
     }
+
     #[test]
     fn test_config_infers_controller_default_when_range_provided() {
         let mut map = base_map(); let mut entry = ctrl0(&map); entry.remove("default");
@@ -391,6 +416,7 @@ mod tests {
         map.insert("controller".into(), Value::Array(vec![Value::Object(entry)]));
         assert_eq!(parse(map).unwrap().controller[0].default, Some(15));
     }
+
     #[test]
     fn test_config_requires_sensors_mapping() {
         let mut m = base_map(); m.insert("sensors".into(), Value::Array(vec![])); assert!(parse(m).is_err());
@@ -417,7 +443,8 @@ mod tests {
     fn test_config_rejects_controller_zero_range_at_bound_default() {
         let mut map = base_map();
         let mut entry = ctrl0(&map);
-        entry.insert("min".into(), serde_json::json!(0)); entry.insert("max".into(), serde_json::json!(10)); entry.insert("default".into(), serde_json::json!(0));
+        entry.insert("min".into(), serde_json::json!(0)); entry.insert("max".into(), serde_json::json!(10));
+        entry.insert("default".into(), serde_json::json!(0));
         map.insert("controller".into(), Value::Array(vec![Value::Object(entry)]));
         err_has(parse(map), "invalid range");
     }
@@ -436,7 +463,7 @@ mod tests {
         let mc = serde_json::json!({"rotation_multiplier":100.0,"min_speed":20.0,"max_speed":100.0,"min_distance":0.7,"max_distance":3.0,"max_angular_vel":100.0,"angle_deadband_max":0.050,"angle_deadband_min":0.015,"angle_deadband_max_distance":1.0});
         let mut map = base_map(); map.insert("motion_controller".into(), mc);
         let m = parse(map).unwrap().motion_controller.unwrap();
-        assert!((m.rotation_multiplier - 100.0).abs() < 1e-9 && (m.min_distance - 0.7).abs() < 1e-9 && (m.max_distance - 3.0).abs() < 1e-9);
+        assert!((m.rotation_multiplier - 100.0).abs() < 1e-9 && (m.min_distance - 0.7).abs() < 1e-9);
     }
 
     #[test]

@@ -1,4 +1,3 @@
-// VFH-based guide target selector (mirrors vfh_guider.py).
 #![allow(
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,
@@ -42,8 +41,7 @@ impl From<VfhGuiderSchema> for VfhGuiderParams {
     }
 }
 
-/// Guide target selection using the VFH pipeline.
-/// Pre-allocates all working buffers in [`VfhGuider::new`].
+/// Guide target selection using the VFH pipeline; pre-allocates all working buffers.
 pub struct VfhGuider {
     pub params: VfhGuiderParams,
     pub intrinsics: Intrinsics,
@@ -121,17 +119,9 @@ impl VfhGuider {
             .expect("guide_angle_smoothing must be in (0, 1]");
 
         let mut guider = Self {
-            params,
-            intrinsics: *intrinsics,
-            trimmed_height,
-            width,
-            half_hfov,
-            bin_count,
-            real_angular_res_rad,
-            inv_real_angular_res_rad,
-            exponent_scalar,
-            top_trim,
-            bottom_trim,
+            params, intrinsics: *intrinsics, trimmed_height, width, half_hfov, bin_count,
+            real_angular_res_rad, inv_real_angular_res_rad, exponent_scalar,
+            top_trim, bottom_trim,
             horizontal_angles_lookup:         Array1::<f32>::zeros(width),
             wcosxcosy_lookup:                 Array2::<f32>::zeros((trimmed_height, width)),
             valid_pixel_mask:                 Array2::<bool>::from_elem((trimmed_height, width), false),
@@ -142,14 +132,8 @@ impl VfhGuider {
             histogram_usable_view:            Array1::<f32>::zeros(usable_len),
             unsafe_bin_mask:                  Array1::<bool>::from_elem(usable_len, false),
             hist_buffer2_f32:                 Array1::<f32>::zeros(usable_len),
-            angle_boundaries,
-            left_angle_boundaries,
-            right_angle_boundaries,
-            pixel_boundaries,
-            threshold: 0.0,
-            hyst_offset: 0.0,
-            guide_angle,
-            prev_angle: 0.0,
+            angle_boundaries, left_angle_boundaries, right_angle_boundaries, pixel_boundaries,
+            threshold: 0.0, hyst_offset: 0.0, guide_angle, prev_angle: 0.0,
         };
         guider.compute_lookups();
         guider
@@ -203,13 +187,8 @@ impl VfhGuider {
             &self.horizontal_angles_lookup.view(),
             &self.wcosxcosy_lookup.view(),
             &mut self.valid_pixel_mask.view_mut(),
-            self.exponent_scalar,
-            self.inv_real_angular_res_rad,
-            self.bin_count,
-            goal_depth_mm,
-            left_col,
-            right_col,
-            mask_threshold_mm,
+            self.exponent_scalar, self.inv_real_angular_res_rad,
+            self.bin_count, goal_depth_mm, left_col, right_col, mask_threshold_mm,
             &mut self.histogram_accum_view.view_mut(),
             &mut self.contribution_counts_accum_view.view_mut(),
             &mut self.histogram.view_mut(),
@@ -266,20 +245,15 @@ mod tests {
             width, height,
             fx: width as f32, fy: width as f32,
             ppx: width as f32 / 2.0, ppy: height as f32 / 2.0,
-            coeffs: [0.0; 5],
-            model: DistortionModel::None,
+            coeffs: [0.0; 5], model: DistortionModel::None,
         }
     }
 
     fn default_params() -> VfhGuiderParams {
         VfhGuiderParams {
-            angular_resolution_deg: 5.0,
-            top_trim_percent: 0.0,
-            bottom_trim_percent: 0.0,
-            robot_width_meters: 0.3,
-            risk_horizon_meters: 1.0,
-            guide_angle_smoothing: 1.0,
-            masked_max_distance: 0.7,
+            angular_resolution_deg: 5.0, top_trim_percent: 0.0, bottom_trim_percent: 0.0,
+            robot_width_meters: 0.3, risk_horizon_meters: 1.0,
+            guide_angle_smoothing: 1.0, masked_max_distance: 0.7,
         }
     }
 
