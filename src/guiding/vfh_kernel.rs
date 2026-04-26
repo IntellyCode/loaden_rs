@@ -279,22 +279,36 @@ mod tests {
     }
 
     #[test]
-    fn test_mean_three_smallest() {
-        assert_abs_diff_eq!(mean_three_smallest(&[]), 0.0);
-        assert_abs_diff_eq!(mean_three_smallest(&[5.0]), 5.0);
-        assert_abs_diff_eq!(mean_three_smallest(&[3.0, 1.0]), 2.0);
+    fn test_mean_three_smallest_empty() { assert_abs_diff_eq!(mean_three_smallest(&[]), 0.0); }
+    #[test]
+    fn test_mean_three_smallest_single() { assert_abs_diff_eq!(mean_three_smallest(&[5.0]), 5.0); }
+    #[test]
+    fn test_mean_three_smallest_two() { assert_abs_diff_eq!(mean_three_smallest(&[3.0, 1.0]), 2.0); }
+    #[test]
+    fn test_mean_three_smallest_exactly_three() {
         assert_abs_diff_eq!(mean_three_smallest(&[4.0, 2.0, 6.0]), (2.0 + 4.0 + 6.0) / 3.0, epsilon = 1e-9);
-        assert_abs_diff_eq!(mean_three_smallest(&[1.0_f32, 1.0, 1.0, 1.0, 5.0]), 1.0, epsilon = 1e-9);
+    }
+    #[test]
+    fn test_mean_three_smallest_many() {
         let v = [9.0_f32, 1.0, 5.0, 3.0, 7.0, 2.0, 8.0];
         assert_abs_diff_eq!(mean_three_smallest(&v), ref_mean_k_smallest(&v, 3), epsilon = 1e-9);
     }
-
     #[test]
-    fn test_mean_three_largest() {
-        assert_abs_diff_eq!(mean_three_largest(&[]), 0.0);
-        assert_abs_diff_eq!(mean_three_largest(&[7.0]), 7.0);
-        assert_abs_diff_eq!(mean_three_largest(&[4.0, 6.0]), 5.0);
+    fn test_mean_three_smallest_duplicates() {
+        assert_abs_diff_eq!(mean_three_smallest(&[1.0_f32, 1.0, 1.0, 1.0, 5.0]), 1.0, epsilon = 1e-9);
+    }
+    #[test]
+    fn test_mean_three_largest_empty() { assert_abs_diff_eq!(mean_three_largest(&[]), 0.0); }
+    #[test]
+    fn test_mean_three_largest_single() { assert_abs_diff_eq!(mean_three_largest(&[7.0]), 7.0); }
+    #[test]
+    fn test_mean_three_largest_two() { assert_abs_diff_eq!(mean_three_largest(&[4.0, 6.0]), 5.0); }
+    #[test]
+    fn test_mean_three_largest_exactly_three() {
         assert_abs_diff_eq!(mean_three_largest(&[4.0, 2.0, 6.0]), (6.0 + 4.0 + 2.0) / 3.0, epsilon = 1e-9);
+    }
+    #[test]
+    fn test_mean_three_largest_many() {
         let v = [9.0_f32, 1.0, 5.0, 3.0, 7.0, 2.0, 8.0];
         assert_abs_diff_eq!(mean_three_largest(&v), ref_mean_k_largest(&v, 3), epsilon = 1e-9);
     }
@@ -380,7 +394,7 @@ mod tests {
     }
 
     #[test]
-    fn test_cost_kernel_basic() {
+    fn test_cost_kernel_returns_zero_for_all_safe_bins_at_goal() {
         let (left, right, usable, mut mask, mut buf) = make_cost_kernel_inputs(10);
         let angle = vfh_cost_kernel(0.0, 0.0, &left.view(), &right.view(), 1.2, 0.8, 1.0, 0.1,
             &usable.view(), &mut mask.view_mut(), &mut buf.view_mut());
@@ -388,7 +402,7 @@ mod tests {
     }
 
     #[test]
-    fn test_cost_kernel_marks_bins_unsafe() {
+    fn test_cost_kernel_marks_bins_unsafe_above_high_threshold() {
         let (left, right, mut usable, mut mask, mut buf) = make_cost_kernel_inputs(4);
         usable[1] = 2.0; usable[2] = 2.0;
         let _ = vfh_cost_kernel(0.0, 0.0, &left.view(), &right.view(), 1.2, 0.8, 1.0, 0.1,
@@ -398,15 +412,16 @@ mod tests {
     }
 
     #[test]
-    fn test_cost_kernel_hysteresis() {
-        // keeps unsafe above low threshold
+    fn test_cost_kernel_hysteresis_keeps_unsafe_above_low_threshold() {
         let (left, right, mut usable, mut mask, mut buf) = make_cost_kernel_inputs(4);
         mask[1] = true; usable[1] = 0.95;
         vfh_cost_kernel(0.0, 0.0, &left.view(), &right.view(), 1.2, 0.8, 1.0, 0.1,
             &usable.view(), &mut mask.view_mut(), &mut buf.view_mut());
         assert!(mask[1]);
+    }
 
-        // clears below low threshold
+    #[test]
+    fn test_cost_kernel_hysteresis_clears_below_low_threshold() {
         let (left, right, mut usable, mut mask, mut buf) = make_cost_kernel_inputs(4);
         mask[1] = true; usable[1] = 0.5;
         vfh_cost_kernel(0.0, 0.0, &left.view(), &right.view(), 1.2, 0.8, 1.0, 0.1,
