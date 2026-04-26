@@ -47,17 +47,11 @@ impl VisionProcessor {
     /// # Panics
     /// Panics if depth percentile bounds or guide smoothing are invalid.
     #[must_use]
-    pub fn new(
-        schema: &VisionProcessorSchema,
-        intrinsics: Intrinsics,
-        height: usize,
-        width: usize,
-    ) -> Self {
+    pub fn new(schema: &VisionProcessorSchema, intrinsics: Intrinsics, height: usize, width: usize) -> Self {
         let depth_analyzer = DepthFromPercentileAvg::new(
             schema.depth_analyzer_min_percentile,
             schema.depth_analuzer_max_percentile,
-        )
-        .expect("VisionProcessorSchema depth percentile bounds must satisfy 0 ≤ min < max ≤ 1");
+        ).expect("VisionProcessorSchema depth percentile bounds must satisfy 0 ≤ min < max ≤ 1");
 
         let guider = VfhGuider::new(VfhGuiderParams::from(schema.guider_config.clone()), &intrinsics, height, width);
 
@@ -77,10 +71,7 @@ impl DataProcessor<(&NumpyFrame, &ndarray::Array2<f32>), HashMap<i32, HumanGuide
 {
     /// Process one frame: extract depth per track, apply VFH, deproject to world space.
     #[allow(clippy::cast_possible_truncation)]
-    fn process(
-        &self,
-        payload: (&NumpyFrame, &ndarray::Array2<f32>),
-    ) -> HashMap<i32, HumanGuideWorldPoints> {
+    fn process(&self, payload: (&NumpyFrame, &ndarray::Array2<f32>)) -> HashMap<i32, HumanGuideWorldPoints> {
         let (depth_frame, tracks) = payload;
         let depth_data = depth_frame.get_data();
 
@@ -106,12 +97,8 @@ impl DataProcessor<(&NumpyFrame, &ndarray::Array2<f32>), HashMap<i32, HumanGuide
             let guide_world = self.projector.deproject(guide_point.as_camera_point());
 
             (person_id, HumanGuideWorldPoints {
-                x_human: human_world.x,
-                y_human: human_world.y,
-                z_human: human_world.z,
-                x_guide: guide_world.x,
-                y_guide: guide_world.y,
-                z_guide: guide_world.z,
+                x_human: human_world.x, y_human: human_world.y, z_human: human_world.z,
+                x_guide: guide_world.x, y_guide: guide_world.y, z_guide: guide_world.z,
             })
         }).collect()
     }
@@ -125,14 +112,8 @@ mod tests {
 
     fn fake_intrinsics() -> Intrinsics {
         Intrinsics {
-            width: 64,
-            height: 48,
-            fx: 64.0,
-            fy: 64.0,
-            ppx: 32.0,
-            ppy: 24.0,
-            coeffs: [0.0; 5],
-            model: DistortionModel::None,
+            width: 64, height: 48, fx: 64.0, fy: 64.0, ppx: 32.0, ppy: 24.0,
+            coeffs: [0.0; 5], model: DistortionModel::None,
         }
     }
 
@@ -159,6 +140,12 @@ mod tests {
         VisionProcessor::new(schema, fake_intrinsics(), 48, 64)
     }
 
+    fn single_track(y1: f32, x1: f32, y2: f32, x2: f32, id: f32) -> ndarray::Array2<f32> {
+        let mut t = ndarray::Array2::<f32>::zeros((1, 5));
+        t[[0,0]] = y1; t[[0,1]] = x1; t[[0,2]] = y2; t[[0,3]] = x2; t[[0,4]] = id;
+        t
+    }
+
     #[test]
     fn test_vision_processor_empty_tracks_returns_empty_map() {
         let processor = make_processor(&test_schema());
@@ -172,20 +159,11 @@ mod tests {
         let mut schema = test_schema();
         schema.guider_fallback_depth_meters = 100.0;
         let processor = make_processor(&schema);
-
         let depth_frame = NumpyFrame::new(ndarray::Array2::<f32>::from_elem((48, 64), 2000.0_f32));
-        let mut tracks = ndarray::Array2::<f32>::zeros((1, 5));
-        tracks[[0, 0]] = 10.0; tracks[[0, 1]] = 20.0;
-        tracks[[0, 2]] = 30.0; tracks[[0, 3]] = 40.0; tracks[[0, 4]] = 1.0;
-
-        let result = processor.process((&depth_frame, &tracks));
-        assert_eq!(result.len(), 1);
-
+        let result = processor.process((&depth_frame, &single_track(10.0, 20.0, 30.0, 40.0, 1.0)));
         let pts = result[&1];
-        assert!((pts.x_guide).abs() < 1e-9, "guide x should be ~0, got {}", pts.x_guide);
-        assert!((pts.y_guide).abs() < 1e-9, "guide y should be ~0, got {}", pts.y_guide);
-        assert!((pts.z_guide).abs() < 1e-9, "guide z should be ~0, got {}", pts.z_guide);
-        assert!(pts.z_human > 0.0, "human z_world should be positive, got {}", pts.z_human);
+        assert!((pts.x_guide).abs() < 1e-9 && (pts.y_guide).abs() < 1e-9 && (pts.z_guide).abs() < 1e-9);
+        assert!(pts.z_human > 0.0);
     }
 
     #[test]
@@ -193,19 +171,11 @@ mod tests {
         let mut schema = test_schema();
         schema.guider_fallback_depth_meters = 0.1;
         let processor = make_processor(&schema);
-
         let depth_frame = NumpyFrame::new(ndarray::Array2::<f32>::from_elem((48, 64), 2000.0_f32));
-        let mut tracks = ndarray::Array2::<f32>::zeros((1, 5));
-        tracks[[0, 0]] = 10.0; tracks[[0, 1]] = 20.0;
-        tracks[[0, 2]] = 30.0; tracks[[0, 3]] = 40.0; tracks[[0, 4]] = 2.0;
-
-        let result = processor.process((&depth_frame, &tracks));
-        assert_eq!(result.len(), 1);
-
+        let result = processor.process((&depth_frame, &single_track(10.0, 20.0, 30.0, 40.0, 2.0)));
         let pts = result[&2];
-        assert!(pts.x_guide.is_finite(), "guide x_world should be finite");
-        assert!(pts.z_guide.is_finite(), "guide z_world should be finite");
-        assert!(pts.z_human > 0.5, "human z_world should be substantial, got {}", pts.z_human);
+        assert!(pts.x_guide.is_finite() && pts.z_guide.is_finite());
+        assert!(pts.z_human > 0.5);
     }
 
     #[test]
@@ -213,15 +183,12 @@ mod tests {
         let mut schema = test_schema();
         schema.guider_fallback_depth_meters = 0.1;
         let processor = make_processor(&schema);
-
         let depth_frame = NumpyFrame::new(ndarray::Array2::<f32>::from_elem((48, 64), 1500.0_f32));
         let mut tracks = ndarray::Array2::<f32>::zeros((2, 5));
-        tracks[[0, 0]] = 5.0;  tracks[[0, 1]] = 5.0;  tracks[[0, 2]] = 20.0; tracks[[0, 3]] = 20.0; tracks[[0, 4]] = 5.0;
-        tracks[[1, 0]] = 5.0;  tracks[[1, 1]] = 40.0; tracks[[1, 2]] = 20.0; tracks[[1, 3]] = 55.0; tracks[[1, 4]] = 6.0;
-
+        tracks[[0,0]] = 5.0; tracks[[0,1]] = 5.0; tracks[[0,2]] = 20.0; tracks[[0,3]] = 20.0; tracks[[0,4]] = 5.0;
+        tracks[[1,0]] = 5.0; tracks[[1,1]] = 40.0; tracks[[1,2]] = 20.0; tracks[[1,3]] = 55.0; tracks[[1,4]] = 6.0;
         let result = processor.process((&depth_frame, &tracks));
         assert_eq!(result.len(), 2);
-        assert!(result.contains_key(&5));
-        assert!(result.contains_key(&6));
+        assert!(result.contains_key(&5) && result.contains_key(&6));
     }
 }

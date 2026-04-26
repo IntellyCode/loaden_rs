@@ -27,6 +27,13 @@ impl IdentityGallery {
         }
     }
 
+    /// EMA-update a single person row towards `emb_col`.
+    fn ema_update(&mut self, person: usize, emb_col: ndarray::ArrayView1<f32>) {
+        let mut row = self.person_embeddings.row_mut(person);
+        let diff: Array1<f32> = &emb_col - &row;
+        row += &(self.embedding_alpha * diff);
+    }
+
     /// Match detections to known persons, registering new ones as needed.
     ///
     /// `embeddings` has shape `(embedding_dim, N_detections)`, L2-normalised.
@@ -42,21 +49,13 @@ impl IdentityGallery {
         if n_persons > 0 {
             let similarity = self.person_embeddings.dot(embeddings);
             let transposed = n_persons > n_detections;
-            let (mat_rows, mat_cols) = if transposed {
-                (n_detections, n_persons)
-            } else {
-                (n_persons, n_detections)
-            };
+            let (mat_rows, mat_cols) = if transposed { (n_detections, n_persons) } else { (n_persons, n_detections) };
 
             #[allow(clippy::cast_possible_truncation)]
             let cost_fn = |(r, c): (usize, usize)| -> i64 {
                 let (person, det) = if transposed { (c, r) } else { (r, c) };
                 let sim = similarity[(person, det)];
-                if sim >= self.similarity_threshold {
-                    (-f64::from(sim) * SCALE) as i64
-                } else {
-                    BLOCKED
-                }
+                if sim >= self.similarity_threshold { (-f64::from(sim) * SCALE) as i64 } else { BLOCKED }
             };
 
             let matrix = Matrix::from_fn(mat_rows, mat_cols, cost_fn);
@@ -68,10 +67,7 @@ impl IdentityGallery {
                     let col = assignments[row];
                     let (person, det) = if transposed { (col, row) } else { (row, col) };
                     if matrix[(row, col)] < BLOCKED {
-                        let emb_col = embeddings.column(det);
-                        let mut person_row = self.person_embeddings.row_mut(person);
-                        let diff: Array1<f32> = &emb_col - &person_row;
-                        person_row += &(self.embedding_alpha * diff);
+                        self.ema_update(person, embeddings.column(det));
                         self.last_similarity[person] = similarity[(person, det)];
                         ids[det] = Some(person);
                     }
@@ -90,16 +86,14 @@ impl IdentityGallery {
         if !new_rows.is_empty() {
             let new_count = new_rows.len();
             let new_array = Array2::from_shape_fn((new_count, self.embedding_dim), |(i, j)| new_rows[i][j]);
-            let updated = ndarray::concatenate(Axis(0), &[self.person_embeddings.view(), new_array.view()])
-                .expect("concatenate person_embeddings failed");
-            self.person_embeddings = updated;
+            self.person_embeddings =
+                ndarray::concatenate(Axis(0), &[self.person_embeddings.view(), new_array.view()])
+                    .expect("concatenate person_embeddings failed");
 
             let old_len = self.last_similarity.len();
             let mut new_sim = Array1::from(vec![0f32; old_len + new_count]);
             new_sim.slice_mut(s![..old_len]).assign(&self.last_similarity);
-            for i in 0..new_count {
-                new_sim[old_len + i] = f32::NAN;
-            }
+            for i in 0..new_count { new_sim[old_len + i] = f32::NAN; }
             self.last_similarity = new_sim;
         }
 
@@ -111,24 +105,17 @@ impl IdentityGallery {
     /// `embeddings` has shape `(embedding_dim, N)` where `N == person_ids.len()`.
     pub fn update(&mut self, person_ids: &[usize], embeddings: &Array2<f32>) {
         for (k, &person_id) in person_ids.iter().enumerate() {
-            let emb_col = embeddings.column(k);
-            let mut person_row = self.person_embeddings.row_mut(person_id);
-            let diff: Array1<f32> = &emb_col - &person_row;
-            person_row += &(self.embedding_alpha * diff);
+            self.ema_update(person_id, embeddings.column(k));
         }
     }
 
     /// Last matched cosine similarity per person; `NaN` for newly-registered persons.
     #[must_use]
-    pub fn last_similarity(&self) -> &Array1<f32> {
-        &self.last_similarity
-    }
+    pub fn last_similarity(&self) -> &Array1<f32> { &self.last_similarity }
 
     /// Return the number of known persons.
     #[must_use]
-    pub fn person_count(&self) -> usize {
-        self.person_embeddings.nrows()
-    }
+    pub fn person_count(&self) -> usize { self.person_embeddings.nrows() }
 }
 
 #[cfg(test)]
@@ -153,13 +140,13 @@ mod tests {
         v.view().insert_axis(Axis(1)).to_owned()
     }
 
-    fn make_similar_to_e0() -> Array1<f32> {
+    fn near_e0() -> Array1<f32> {
         let mut v = Array1::zeros(DIM);
         v[0] = 1.0_f32; v[1] = 0.01_f32;
         l2_normalize(v)
     }
 
-    fn make_similar_to_e0_b() -> Array1<f32> {
+    fn near_e0_b() -> Array1<f32> {
         let mut v = Array1::zeros(DIM);
         v[0] = 0.99_f32; v[1] = 0.1_f32;
         l2_normalize(v)
@@ -168,16 +155,8 @@ mod tests {
     #[test]
     fn test_gallery_find_creates_new_person() {
         let mut gallery = IdentityGallery::new(0.6, 0.2, DIM);
-        let person_ids = gallery.find(&col(&basis(0)));
-        assert_eq!(person_ids, vec![0]);
+        assert_eq!(gallery.find(&col(&basis(0))), vec![0]);
         assert_eq!(gallery.person_count(), 1);
-    }
-
-    #[test]
-    fn test_gallery_find_same_embedding_returns_same_person() {
-        let mut gallery = IdentityGallery::new(0.6, 0.2, DIM);
-        let e0 = basis(0);
-        assert_eq!(gallery.find(&col(&e0))[0], gallery.find(&col(&e0))[0]);
     }
 
     #[test]
@@ -190,10 +169,17 @@ mod tests {
     }
 
     #[test]
+    fn test_gallery_find_same_embedding_returns_same_person() {
+        let mut gallery = IdentityGallery::new(0.6, 0.2, DIM);
+        let e0 = basis(0);
+        assert_eq!(gallery.find(&col(&e0))[0], gallery.find(&col(&e0))[0]);
+    }
+
+    #[test]
     fn test_gallery_find_similar_embedding_matches_existing_person() {
         let mut gallery = IdentityGallery::new(0.5, 0.2, DIM);
         gallery.find(&col(&basis(0)));
-        assert_eq!(gallery.find(&col(&make_similar_to_e0()))[0], 0);
+        assert_eq!(gallery.find(&col(&near_e0()))[0], 0);
         assert_eq!(gallery.person_count(), 1);
     }
 
@@ -214,7 +200,7 @@ mod tests {
 
         let both = ndarray::concatenate(
             Axis(1),
-            &[col(&make_similar_to_e0()).view(), col(&make_similar_to_e0_b()).view()],
+            &[col(&near_e0()).view(), col(&near_e0_b()).view()],
         ).unwrap();
 
         let person_ids = gallery.find(&both);

@@ -24,14 +24,11 @@ impl BoundingBox {
     pub fn aspect(&self) -> f32 { self.width() / self.height().max(1e-6) }
 }
 
-/// `IoU` distance between two boxes: `1.0 - IoU`.
+/// IoU distance between two boxes: `1.0 - IoU`.
 #[allow(clippy::similar_names)]
 fn iou_distance(a: &BoundingBox, b: &BoundingBox) -> f32 {
-    let inter_x1 = a.x1.max(b.x1);
-    let inter_y1 = a.y1.max(b.y1);
-    let inter_x2 = a.x2.min(b.x2);
-    let inter_y2 = a.y2.min(b.y2);
-    let inter = ((inter_x2 - inter_x1).max(0.0)) * ((inter_y2 - inter_y1).max(0.0));
+    let inter = ((a.x2.min(b.x2) - a.x1.max(b.x1)).max(0.0))
+        * ((a.y2.min(b.y2) - a.y1.max(b.y1)).max(0.0));
     let union = (a.x2 - a.x1) * (a.y2 - a.y1) + (b.x2 - b.x1) * (b.y2 - b.y1) - inter;
     if union <= 0.0 { 1.0 } else { 1.0 - inter / union }
 }
@@ -61,18 +58,24 @@ fn observation_matrix() -> SMatrix<f64, 4, 8> {
     h
 }
 
-/// Build a diagonal matrix from an 8-element std-dev array (squared → variance).
 fn diag8(stds: &[f64; 8]) -> SMatrix<f64, 8, 8> {
     let mut m = SMatrix::<f64, 8, 8>::zeros();
     for (i, &s) in stds.iter().enumerate() { m[(i, i)] = s * s; }
     m
 }
 
-/// Build a diagonal 4×4 matrix from a std-dev array.
 fn diag4(stds: &[f64; 4]) -> SMatrix<f64, 4, 4> {
     let mut m = SMatrix::<f64, 4, 4>::zeros();
     for (i, &s) in stds.iter().enumerate() { m[(i, i)] = s * s; }
     m
+}
+
+/// Build process noise Q scaled by height `h`.
+fn process_noise(h: f64) -> SMatrix<f64, 8, 8> {
+    diag8(&[
+        STD_WEIGHT_POS * h, STD_WEIGHT_POS * h, 1e-2, STD_WEIGHT_POS * h,
+        STD_WEIGHT_VEL * h, STD_WEIGHT_VEL * h, 1e-5, STD_WEIGHT_VEL * h,
+    ])
 }
 
 impl KalmanFilter {
@@ -81,8 +84,9 @@ impl KalmanFilter {
     pub fn initiate(meas: &SVector<f64, 4>) -> Self {
         let h = meas[3];
         let mean = SVector::<f64, 8>::from_column_slice(&[
-            meas[0], meas[1], meas[2], meas[3], 0.0, 0.0, 0.0, 0.0,
+            meas[0], meas[1], meas[2], h, 0.0, 0.0, 0.0, 0.0,
         ]);
+        // Initial covariance: 2x pos weight, 10x vel weight.
         let cov = diag8(&[
             2.0 * STD_WEIGHT_POS * h, 2.0 * STD_WEIGHT_POS * h, 1e-2,
             2.0 * STD_WEIGHT_POS * h,
@@ -94,26 +98,16 @@ impl KalmanFilter {
 
     /// Prediction step: advance state one time step.
     pub fn predict(&mut self) {
-        let h = self.mean[3].abs().max(1.0);
         let f = motion_matrix();
-        let q = {
-            let mut m = SMatrix::<f64, 8, 8>::zeros();
-            let sp = [STD_WEIGHT_POS * h, STD_WEIGHT_POS * h, 1e-2, STD_WEIGHT_POS * h];
-            let sv = [STD_WEIGHT_VEL * h, STD_WEIGHT_VEL * h, 1e-5, STD_WEIGHT_VEL * h];
-            for i in 0..4 {
-                m[(i, i)] = sp[i] * sp[i];
-                m[(i + 4, i + 4)] = sv[i] * sv[i];
-            }
-            m
-        };
+        let q = process_noise(self.mean[3].abs().max(1.0));
         self.mean = f * self.mean;
         self.covariance = f * self.covariance * f.transpose() + q;
     }
 
     fn project(&self) -> (SVector<f64, 4>, SMatrix<f64, 4, 4>) {
         let h_obs = observation_matrix();
-        let h = self.mean[3].abs().max(1.0);
-        let r = diag4(&[STD_WEIGHT_POS * h, STD_WEIGHT_POS * h, 1e-1, STD_WEIGHT_POS * h]);
+        let sp = STD_WEIGHT_POS * self.mean[3].abs().max(1.0);
+        let r = diag4(&[sp, sp, 1e-1, sp]);
         (h_obs * self.mean, h_obs * self.covariance * h_obs.transpose() + r)
     }
 
@@ -293,7 +287,7 @@ impl ByteTrack {
         for t in &mut self.tracks { t.predict(); }
 
         let active_indices: Vec<usize> = self.tracks.iter().enumerate()
-            .filter(|(_, t)| t.state == TrackState::Tentative || t.state == TrackState::Confirmed)
+            .filter(|(_, t)| matches!(t.state, TrackState::Tentative | TrackState::Confirmed))
             .map(|(i, _)| i).collect();
         let lost_indices: Vec<usize> = self.tracks.iter().enumerate()
             .filter(|(_, t)| t.state == TrackState::Lost)
@@ -316,10 +310,8 @@ impl ByteTrack {
 
         // Stage 2: low-score detections → unmatched active tracks only.
         let u_active_unmatched: Vec<usize> = u_pool.iter()
-            .filter(|&&pi| {
-                let s = self.tracks[pool_indices[pi]].state;
-                s == TrackState::Confirmed || s == TrackState::Tentative
-            })
+            .filter(|&&pi| matches!(self.tracks[pool_indices[pi]].state,
+                TrackState::Confirmed | TrackState::Tentative))
             .copied().collect();
 
         let second_refs: Vec<&Track> = u_active_unmatched.iter()
@@ -335,24 +327,19 @@ impl ByteTrack {
             matched_track_flags[pi] = true;
         }
 
-        // Active tracks unmatched in both stages → Lost.
+        // Unmatched active tracks in both stages → Lost.
         for &pi in &u_pool {
             let ti = pool_indices[pi];
-            let is_in_second = u_active_unmatched.contains(&pi);
-            if !is_in_second { continue; }
-            let in_second_unmatched = u_active2.iter().any(|&si| u_active_unmatched[si] == pi);
-            if in_second_unmatched && self.tracks[ti].state != TrackState::Lost {
-                self.tracks[ti].state = TrackState::Lost;
-            }
-        }
-        for &pi in &u_pool {
-            let ti = pool_indices[pi];
-            if matches!(self.tracks[ti].state, TrackState::Tentative | TrackState::Confirmed) {
+            let in_stage2_unmatched = u_active_unmatched.contains(&pi)
+                && u_active2.iter().any(|&si| u_active_unmatched[si] == pi);
+            if (in_stage2_unmatched || matches!(self.tracks[ti].state, TrackState::Tentative | TrackState::Confirmed))
+                && self.tracks[ti].state != TrackState::Lost
+            {
                 self.tracks[ti].state = TrackState::Lost;
             }
         }
 
-        // Stage 3: unmatched high-score detections → new tracks.
+        // Unmatched high-score detections → new tracks.
         for &di in &u_high {
             let (bbox, score, cls) = high_dets[di];
             if score < self.new_track_thresh { continue; }
@@ -361,7 +348,7 @@ impl ByteTrack {
             self.tracks.push(Track::new(id, bbox, score, cls));
         }
 
-        // Stage 4: remove stale lost tracks.
+        // Remove stale lost tracks.
         for t in &mut self.tracks {
             if t.state == TrackState::Lost && t.frames_since_update > self.track_buffer {
                 t.state = TrackState::Removed;
@@ -400,6 +387,13 @@ mod tests {
         array![[x1, y1, x2, y2, score, 0.0]]
     }
 
+    fn confirmed_tracker() -> ByteTrack {
+        let mut tracker = ByteTrack::new(30);
+        let dets = det(100.0, 100.0, 200.0, 200.0, 0.9);
+        for _ in 0..3 { tracker.update(&dets); }
+        tracker
+    }
+
     #[test]
     fn test_new_detection_creates_tentative_track() {
         let mut tracker = ByteTrack::new(30);
@@ -410,9 +404,7 @@ mod tests {
 
     #[test]
     fn test_same_detection_across_frames_confirms_track() {
-        let mut tracker = ByteTrack::new(30);
-        let dets = det(100.0, 100.0, 200.0, 200.0, 0.9);
-        for _ in 0..3 { tracker.update(&dets); }
+        let tracker = confirmed_tracker();
         assert!(tracker.tracks().iter().any(|t| t.state == TrackState::Confirmed));
     }
 

@@ -156,12 +156,8 @@ impl AutonomousRobot {
         &mut self,
         tracks: &HashMap<i32, HumanGuideWorldPoints>,
     ) -> Option<HumanGuideWorldPoints> {
-        if tracks.is_empty() {
-            return None;
-        }
-        if let Some(tid) = self.target_id {
-            return tracks.get(&tid).copied();
-        }
+        if tracks.is_empty() { return None; }
+        if let Some(tid) = self.target_id { return tracks.get(&tid).copied(); }
         let min_id = *tracks.keys().min().expect("tracks is non-empty");
         self.target_id = Some(min_id);
         info!(target_id = min_id, "AutonomousRobot: selected target person");
@@ -174,24 +170,14 @@ impl AutonomousRobot {
 mod tests {
     use super::*;
 
-    fn make_snapshot(z_human: f64) -> HumanGuideWorldPoints {
-        HumanGuideWorldPoints {
-            x_human: 0.0, y_human: 0.0, z_human,
-            x_guide: 0.0, y_guide: 0.0, z_guide: z_human,
-        }
+    fn make_snapshot(z: f64) -> HumanGuideWorldPoints {
+        HumanGuideWorldPoints { x_human: 0.0, y_human: 0.0, z_human: z, x_guide: 0.0, y_guide: 0.0, z_guide: z }
     }
 
-    struct TargetSnapTester {
-        target_id: Option<i32>,
-    }
-
-    impl TargetSnapTester {
-        fn new() -> Self { Self { target_id: None } }
-
-        fn target_snapshot(
-            &mut self,
-            tracks: &HashMap<i32, HumanGuideWorldPoints>,
-        ) -> Option<HumanGuideWorldPoints> {
+    /// Thin wrapper mirroring only the target-selection logic.
+    struct TssWrapper { target_id: Option<i32> }
+    impl TssWrapper {
+        fn target_snapshot(&mut self, tracks: &HashMap<i32, HumanGuideWorldPoints>) -> Option<HumanGuideWorldPoints> {
             if tracks.is_empty() { return None; }
             if let Some(tid) = self.target_id { return tracks.get(&tid).copied(); }
             let min_id = *tracks.keys().min().unwrap();
@@ -201,43 +187,40 @@ mod tests {
     }
 
     #[test]
-    fn test_autonomous_robot_selects_initial_lowest_visible_person_id() {
-        let mut robot = TargetSnapTester::new();
+    fn test_selects_initial_lowest_id() {
+        let mut w = TssWrapper { target_id: None };
         let tracks: HashMap<_, _> = [(3, make_snapshot(3.0)), (1, make_snapshot(1.0))].into();
-        let snap = robot.target_snapshot(&tracks);
-        assert_eq!(robot.target_id, Some(1));
+        let snap = w.target_snapshot(&tracks);
+        assert_eq!(w.target_id, Some(1));
         assert_eq!(snap.unwrap().z_human, 1.0);
     }
 
     #[test]
-    fn test_autonomous_robot_keeps_existing_target_id_when_other_people_are_visible() {
-        let mut robot = TargetSnapTester::new();
-        robot.target_id = Some(3);
+    fn test_keeps_existing_target() {
+        let mut w = TssWrapper { target_id: Some(3) };
         let tracks: HashMap<_, _> = [(1, make_snapshot(1.0)), (3, make_snapshot(3.0))].into();
-        let snap = robot.target_snapshot(&tracks);
-        assert_eq!(robot.target_id, Some(3));
+        let snap = w.target_snapshot(&tracks);
+        assert_eq!(w.target_id, Some(3));
         assert_eq!(snap.unwrap().z_human, 3.0);
     }
 
     #[test]
-    fn test_autonomous_robot_does_not_switch_when_target_id_is_missing() {
-        let mut robot = TargetSnapTester::new();
-        robot.target_id = Some(3);
+    fn test_returns_none_when_target_gone() {
+        let mut w = TssWrapper { target_id: Some(3) };
         let tracks: HashMap<_, _> = [(1, make_snapshot(1.0)), (2, make_snapshot(2.0))].into();
-        let snap = robot.target_snapshot(&tracks);
-        assert_eq!(robot.target_id, Some(3));
-        assert!(snap.is_none());
+        assert!(w.target_snapshot(&tracks).is_none());
+        assert_eq!(w.target_id, Some(3));
     }
 
     #[test]
-    fn test_autonomous_robot_returns_none_when_no_tracks_are_visible() {
-        let mut robot = TargetSnapTester::new();
-        assert!(robot.target_snapshot(&HashMap::new()).is_none());
-        assert!(robot.target_id.is_none());
+    fn test_returns_none_for_empty_tracks() {
+        let mut w = TssWrapper { target_id: None };
+        assert!(w.target_snapshot(&HashMap::new()).is_none());
+        assert!(w.target_id.is_none());
     }
 
     #[test]
-    fn shutdown_flag_toggles_loop_exit() {
+    fn shutdown_flag_toggles() {
         let flag = Arc::new(AtomicBool::new(false));
         assert!(!flag.load(Ordering::SeqCst));
         flag.store(true, Ordering::SeqCst);

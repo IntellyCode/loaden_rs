@@ -27,7 +27,7 @@ pub trait Gpio: Send + Sync {
     fn cleanup(&self, pins: &[u32]);
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct FakePwmInner {
     duty_cycle: f64,
     started: bool,
@@ -44,33 +44,18 @@ pub struct FakePwm {
 impl FakePwm {
     #[must_use]
     pub fn new(pin: u32, frequency: f64) -> Self {
-        Self {
-            pin,
-            frequency,
-            inner: Arc::new(Mutex::new(FakePwmInner { duty_cycle: 0.0, started: false, stopped: false })),
-        }
+        Self { pin, frequency, inner: Arc::new(Mutex::new(FakePwmInner::default())) }
     }
 
     /// # Panics
     /// Panics if the inner mutex is poisoned.
-    #[must_use]
-    pub fn duty_cycle(&self) -> f64 {
-        self.inner.lock().unwrap().duty_cycle
-    }
-
+    #[must_use] pub fn duty_cycle(&self) -> f64 { self.inner.lock().unwrap().duty_cycle }
     /// # Panics
     /// Panics if the inner mutex is poisoned.
-    #[must_use]
-    pub fn started(&self) -> bool {
-        self.inner.lock().unwrap().started
-    }
-
+    #[must_use] pub fn started(&self) -> bool { self.inner.lock().unwrap().started }
     /// # Panics
     /// Panics if the inner mutex is poisoned.
-    #[must_use]
-    pub fn stopped(&self) -> bool {
-        self.inner.lock().unwrap().stopped
-    }
+    #[must_use] pub fn stopped(&self) -> bool { self.inner.lock().unwrap().stopped }
 }
 
 impl Pwm for FakePwm {
@@ -79,14 +64,8 @@ impl Pwm for FakePwm {
         g.started = true;
         g.duty_cycle = duty_cycle;
     }
-
-    fn change_duty_cycle(&self, duty_cycle: f64) {
-        self.inner.lock().unwrap().duty_cycle = duty_cycle;
-    }
-
-    fn stop(&self) {
-        self.inner.lock().unwrap().stopped = true;
-    }
+    fn change_duty_cycle(&self, duty_cycle: f64) { self.inner.lock().unwrap().duty_cycle = duty_cycle; }
+    fn stop(&self) { self.inner.lock().unwrap().stopped = true; }
 }
 
 /// Snapshot of a single tracked `FakePwm` channel for test assertions.
@@ -118,39 +97,19 @@ pub struct FakeGpio {
 
 impl FakeGpio {
     #[must_use]
-    pub fn new() -> Self {
-        Self { inner: Mutex::new(FakeGpioInner::default()) }
-    }
+    pub fn new() -> Self { Self { inner: Mutex::new(FakeGpioInner::default()) } }
 
+    // All accessors panic on a poisoned mutex.
     /// # Panics
-    /// Panics if the inner mutex is poisoned.
-    pub fn mode(&self) -> Option<String> {
-        self.inner.lock().unwrap().mode.clone()
-    }
-
+    pub fn mode(&self) -> Option<String> { self.inner.lock().unwrap().mode.clone() }
     /// # Panics
-    /// Panics if the inner mutex is poisoned.
-    pub fn warnings(&self) -> Option<bool> {
-        self.inner.lock().unwrap().warnings
-    }
-
+    pub fn warnings(&self) -> Option<bool> { self.inner.lock().unwrap().warnings }
     /// # Panics
-    /// Panics if the inner mutex is poisoned.
-    pub fn setup_calls(&self) -> Vec<(u32, String)> {
-        self.inner.lock().unwrap().setup_calls.clone()
-    }
-
+    pub fn setup_calls(&self) -> Vec<(u32, String)> { self.inner.lock().unwrap().setup_calls.clone() }
     /// # Panics
-    /// Panics if the inner mutex is poisoned.
-    pub fn outputs(&self) -> HashMap<u32, u8> {
-        self.inner.lock().unwrap().outputs.clone()
-    }
-
+    pub fn outputs(&self) -> HashMap<u32, u8> { self.inner.lock().unwrap().outputs.clone() }
     /// # Panics
-    /// Panics if the inner mutex is poisoned.
-    pub fn cleaned(&self) -> Option<Vec<u32>> {
-        self.inner.lock().unwrap().cleaned.clone()
-    }
+    pub fn cleaned(&self) -> Option<Vec<u32>> { self.inner.lock().unwrap().cleaned.clone() }
 
     /// Snapshot of all PWM channels created since the last [`reset_state`].
     ///
@@ -158,67 +117,36 @@ impl FakeGpio {
     /// Panics if the inner mutex is poisoned.
     pub fn pwms_snapshot(&self) -> Vec<FakePwmSnapshot> {
         let g = self.inner.lock().unwrap();
-        g.pwms
-            .iter()
-            .zip(g.pwm_pins.iter())
-            .map(|(arc, (pin, freq))| {
-                let inner = arc.lock().unwrap();
-                FakePwmSnapshot {
-                    pin: *pin,
-                    frequency: *freq,
-                    duty_cycle: inner.duty_cycle,
-                    started: inner.started,
-                    stopped: inner.stopped,
-                }
-            })
-            .collect()
+        g.pwms.iter().zip(g.pwm_pins.iter()).map(|(arc, &(pin, freq))| {
+            let inner = arc.lock().unwrap();
+            FakePwmSnapshot { pin, frequency: freq, duty_cycle: inner.duty_cycle, started: inner.started, stopped: inner.stopped }
+        }).collect()
     }
 
     /// Reset all recorded state.
     ///
     /// # Panics
     /// Panics if the inner mutex is poisoned.
-    pub fn reset_state(&self) {
-        *self.inner.lock().unwrap() = FakeGpioInner::default();
-    }
+    pub fn reset_state(&self) { *self.inner.lock().unwrap() = FakeGpioInner::default(); }
 }
 
 impl Default for FakeGpio {
-    fn default() -> Self {
-        Self::new()
-    }
+    fn default() -> Self { Self::new() }
 }
 
 impl Gpio for FakeGpio {
-    fn setmode(&self, mode: &str) {
-        self.inner.lock().unwrap().mode = Some(mode.to_string());
-    }
-
-    fn setwarnings(&self, value: bool) {
-        self.inner.lock().unwrap().warnings = Some(value);
-    }
-
-    fn setup(&self, pin: u32, mode: &str) {
-        self.inner.lock().unwrap().setup_calls.push((pin, mode.to_string()));
-    }
-
-    fn output(&self, pin: u32, value: u8) {
-        self.inner.lock().unwrap().outputs.insert(pin, value);
-    }
+    fn setmode(&self, mode: &str) { self.inner.lock().unwrap().mode = Some(mode.to_string()); }
+    fn setwarnings(&self, value: bool) { self.inner.lock().unwrap().warnings = Some(value); }
+    fn setup(&self, pin: u32, mode: &str) { self.inner.lock().unwrap().setup_calls.push((pin, mode.to_string())); }
+    fn output(&self, pin: u32, value: u8) { self.inner.lock().unwrap().outputs.insert(pin, value); }
 
     fn pwm(&self, pin: u32, frequency: f64) -> Box<dyn Pwm> {
-        let shared_inner = Arc::new(Mutex::new(FakePwmInner {
-            duty_cycle: 0.0,
-            started: false,
-            stopped: false,
-        }));
+        let shared = Arc::new(Mutex::new(FakePwmInner::default()));
         let mut g = self.inner.lock().unwrap();
-        g.pwms.push(Arc::clone(&shared_inner));
+        g.pwms.push(Arc::clone(&shared));
         g.pwm_pins.push((pin, frequency));
-        Box::new(FakePwm { pin, frequency, inner: shared_inner })
+        Box::new(FakePwm { pin, frequency, inner: shared })
     }
 
-    fn cleanup(&self, pins: &[u32]) {
-        self.inner.lock().unwrap().cleaned = Some(pins.to_vec());
-    }
+    fn cleanup(&self, pins: &[u32]) { self.inner.lock().unwrap().cleaned = Some(pins.to_vec()); }
 }
