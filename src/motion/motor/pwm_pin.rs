@@ -1,32 +1,10 @@
 //! PWM abstraction over GPIO pins and PCA9685 channels.
-//!
-//! Mirrors `robot/motion/motor/pwm_pin.py`.
-//!
-//! # Design: `PcaDriver` holds `Arc<HardwareContext>` + channel index
-//!
-//! Python's `PcaDriver` stored `pca.channels[channel]` directly after
-//! acquiring the bus once in the constructor.  In Rust, `HardwareContext`
-//! wraps each bus in a `Mutex`, so we cannot hold onto a borrowed channel
-//! across calls.  Instead `PcaDriver` stores an `Arc<HardwareContext>` and
-//! the channel index, and re-acquires the lock on every method call.  This
-//! matches the Python semantics exactly (the channel object is re-derived
-//! on each call via the context's mutex).
-//!
-//! # Design: `GpioDriver` wraps `Box<dyn Pwm>`
-//!
-//! `GpioDriver` owns the `Box<dyn Pwm>` returned by `HardwareContext::gpio`
-//! → `Gpio::pwm(pin, frequency)`.  The GPIO Arc is not stored; only the PWM
-//! object itself is kept.
 
 use std::sync::Arc;
 
 use tracing::debug;
 
 use crate::hardware::HardwareContext;
-
-// ---------------------------------------------------------------------------
-// Drivers
-// ---------------------------------------------------------------------------
 
 enum Driver {
     Gpio(GpioDriver),
@@ -38,17 +16,9 @@ struct GpioDriver {
 }
 
 impl GpioDriver {
-    fn start(&self, speed: f64) {
-        self.pwm.start(speed);
-    }
-
-    fn change_duty_cycle(&self, speed: f64) {
-        self.pwm.change_duty_cycle(speed);
-    }
-
-    fn stop(&self) {
-        self.pwm.stop();
-    }
+    fn start(&self, speed: f64) { self.pwm.start(speed); }
+    fn change_duty_cycle(&self, speed: f64) { self.pwm.change_duty_cycle(speed); }
+    fn stop(&self) { self.pwm.stop(); }
 }
 
 struct PcaDriver {
@@ -57,13 +27,12 @@ struct PcaDriver {
 }
 
 impl PcaDriver {
-    /// Convert a duty-cycle percentage (0–100) to the 16-bit PCA9685 value.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // pct is clamped to [0,100] by callers; result is in [0, 65535], fits in u16
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     fn pct_to_u16(pct: f64) -> u16 {
         (pct * 65535.0 / 100.0) as u16
     }
 
-    #[allow(clippy::unused_self)] // symmetric API with GpioDriver::start
+    #[allow(clippy::unused_self)]
     fn start(&self, _speed: f64) {
         debug!("Running start on a PCA9685 channel with no start method");
     }
@@ -73,15 +42,11 @@ impl PcaDriver {
         self.ctx.pca().channel_mut(self.channel).set_duty_cycle(value);
     }
 
-    #[allow(clippy::unused_self)] // symmetric API with GpioDriver::stop
+    #[allow(clippy::unused_self)]
     fn stop(&self) {
         debug!("Running stop on a PCA9685 channel with no stop method");
     }
 }
-
-// ---------------------------------------------------------------------------
-// PwmPin
-// ---------------------------------------------------------------------------
 
 /// Unified PWM abstraction for GPIO and PCA9685 sources.
 pub struct PwmPin {
@@ -93,9 +58,6 @@ impl PwmPin {
     ///
     /// # Errors
     /// Returns [`MotorError::Configuration`] if `source` is not `"gpio"` or `"pca"`.
-    ///
-    /// # Panics
-    /// Panics if the gpio mutex is poisoned (only when `source == "gpio"`).
     pub fn new(
         hw: Arc<HardwareContext>,
         source: &str,
@@ -109,17 +71,10 @@ impl PwmPin {
                     .pwm(pin, f64::from(frequency));
                 Driver::Gpio(GpioDriver { pwm })
             }
-            "pca" => {
-                Driver::Pca(PcaDriver {
-                    ctx: hw,
-                    channel: pin as usize,
-                })
-            }
-            other => {
-                return Err(crate::motion::motor::MotorError::Configuration(format!(
-                    "{other} is not a valid source"
-                )));
-            }
+            "pca" => Driver::Pca(PcaDriver { ctx: hw, channel: pin as usize }),
+            other => return Err(crate::motion::motor::MotorError::Configuration(format!(
+                "{other} is not a valid source"
+            ))),
         };
         Ok(Self { driver })
     }
