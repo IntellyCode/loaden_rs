@@ -6,8 +6,6 @@ use ort::{session::Session, value::Tensor};
 use super::base::{InferenceError, InferenceModel};
 
 /// ONNX Runtime-backed inference model (CPU-portable, no Hailo accelerator needed).
-///
-/// Input tensors are `u8` pixel values; they are cast to `f32` before the ONNX graph.
 pub struct OnnxInferenceModel {
     session: Session,
     input_name: String,

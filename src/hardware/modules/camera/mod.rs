@@ -29,11 +29,6 @@ pub trait Camera: Send + Sync {
 }
 
 /// Build the active camera for simulate mode, dispatching on `SIM_CAMERA`.
-///
-/// - `SIM_CAMERA=sim` (default) → [`FakeCamera`]
-/// - `SIM_CAMERA=bag` → [`BagCamera`] backed by `BAG_PATH` env var
-///
-/// Panics on unrecognised `SIM_CAMERA` value.
 #[cfg(feature = "simulate")]
 #[must_use]
 pub fn make_simulate_camera() -> Box<dyn Camera> {

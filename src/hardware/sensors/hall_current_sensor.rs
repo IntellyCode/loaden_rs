@@ -1,7 +1,4 @@
 /// Hall-effect current sensor backed by an ADS1115 ADC.
-///
-/// Acquires the ADS bus via `ctx.ads_channel(channel, gain)`, reads raw ADC value,
-/// converts to volts, then applies: `current = (voltage - zero_voltage) / sensitivity_v_per_a`.
 use std::sync::Arc;
 
 use serde_json::{json, Value};

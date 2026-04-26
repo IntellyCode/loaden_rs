@@ -5,9 +5,6 @@ use super::intrinsics::{DistortionModel, Intrinsics};
 use super::Camera;
 
 /// Fake camera for simulation — returns zeroed frames.
-///
-/// Intrinsics mirror the Python `_FakeIntrinsics` helper:
-/// `fx = fy = width`, `ppx = width/2`, `ppy = height/2`, no distortion.
 pub struct FakeCamera {
     width: u32,
     height: u32,

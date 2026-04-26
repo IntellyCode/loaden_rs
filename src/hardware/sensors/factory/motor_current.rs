@@ -1,10 +1,4 @@
 /// Factory function for motor current (Hall-effect) sensors.
-///
-/// Mirrors `factory/motor_current.py`.  Iterates over `config.motors()[..4]`
-/// and builds one `HallCurrentSensor` per motor (channels 0–3).
-///
-/// Returns `Err(SensorError::TooManyMotors)` when the config contains more
-/// than 4 motors — mirroring Python's `ValueError`.
 use std::sync::Arc;
 
 use crate::config::Config;
@@ -17,9 +11,6 @@ use super::SensorError;
 const MAX_MOTOR_CURRENT_CHANNELS: usize = 4;
 
 /// Build motor current sensors from `config` and `ctx`.
-///
-/// Creates one `HallCurrentSensor` per motor (up to 4).  Each sensor uses
-/// `sensitivity = 0.1`, `zero_voltage = 0.0`, and `gain = Some(2)`.
 ///
 /// # Errors
 /// Returns [`SensorError::TooManyMotors`] if `config.motors()` contains more than 4 entries.

@@ -6,9 +6,6 @@ use super::base::{InferenceError, InferenceModel};
 use super::onnx::OnnxInferenceModel;
 
 /// Batched ONNX inference for ReID / OSNet-style models.
-///
-/// Input: `(N, H, W, C)`. Output: `(N, embedding_dim)`.
-/// If `N > max_batch`, the input is processed in successive sub-batches and concatenated.
 pub struct BatchedOnnxInferenceModel {
     inner: OnnxInferenceModel,
     max_batch: usize,

@@ -1,7 +1,4 @@
 /// Sensor factory module.
-///
-/// Exposes the factory functions (`build_microprocessor`, `build_motor_current`),
-/// the `build_sensor_group` dispatcher, and the shared `SensorError` type.
 mod microprocessor;
 mod motor_current;
 
@@ -32,15 +29,8 @@ pub enum SensorError {
 
 /// Build a group of sensors for the given key.
 ///
-/// Mirrors Python's `SENSOR_REGISTRY` dispatch:
-/// `factory = get_factory(key); factory(config.data, hardware_context)`.
-///
-/// In Rust we replace dynamic import resolution with a static `match`.
-/// Returns a `Vec<Box<dyn Sensor>>` so all groups have the same erased type.
-///
 /// # Errors
-/// Returns [`SensorError::UnknownKey`] if `key` is not a recognised sensor group, or
-/// propagates errors from the underlying factory function.
+/// Returns [`SensorError::UnknownKey`] if `key` is not a recognised sensor group.
 pub fn build_sensor_group(
     key: &str,
     config: &Config,

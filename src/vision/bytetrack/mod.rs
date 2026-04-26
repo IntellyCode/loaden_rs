@@ -103,9 +103,6 @@ impl KalmanFilter {
     }
 
     /// Correct state with measurement `[cx, cy, a, h]`.
-    ///
-    /// # Panics
-    /// Panics if projected covariance is not positive-definite.
     pub fn update(&mut self, meas: &SVector<f64, 4>) {
         let h_obs = observation_matrix();
         let (proj_mean, proj_cov) = self.project();

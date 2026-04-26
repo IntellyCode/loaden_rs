@@ -1,6 +1,4 @@
 /// Distortion model used by the camera.
-///
-/// Matches the models exposed by the Intel `RealSense` SDK.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum DistortionModel {
     None,
@@ -11,8 +9,6 @@ pub enum DistortionModel {
 }
 
 /// Camera intrinsic parameters.
-///
-/// Mirrors the duck-typed intrinsics object from `pyrealsense2`.
 #[derive(Debug, Clone, Copy)]
 pub struct Intrinsics {
     pub width: u32,

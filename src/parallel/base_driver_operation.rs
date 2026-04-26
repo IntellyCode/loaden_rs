@@ -48,8 +48,6 @@ impl BaseDriverOperation {
     }
 
     /// Construct with a pre-built shared driver AND shared queue.
-    ///
-    /// Use when two `BaseDriverOperation` instances must share the same instruction channel.
     pub fn new_with_shared_state(
         driver: Arc<Mutex<Box<dyn BaseDriverActions + Send>>>,
         queue: Arc<InstructionQueue>,

@@ -1,8 +1,6 @@
 use super::data_processor::DataProcessor;
 
 /// A no-op processor that returns the payload unchanged.
-///
-/// Mirrors Python's `EmptyProcessor`.
 pub struct EmptyProcessor;
 
 impl<T> DataProcessor<T, T> for EmptyProcessor {

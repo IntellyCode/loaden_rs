@@ -13,13 +13,6 @@ pub fn l2_normalize(x: &Array1<f32>) -> Array1<f32> {
 }
 
 /// Return cosine similarity between two L2-normalized embeddings.
-///
-/// # Parameters
-/// - `left`: First normalized embedding.
-/// - `right`: Second normalized embedding.
-///
-/// # Returns
-/// Cosine similarity score as `f32`.
 #[must_use]
 pub fn cosine_similarity(left: &Array1<f32>, right: &Array1<f32>) -> f32 {
     left.dot(right)

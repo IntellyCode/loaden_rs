@@ -35,12 +35,6 @@ impl IdentityGallery {
     }
 
     /// Match detections to known persons, registering new ones as needed.
-    ///
-    /// `embeddings` has shape `(embedding_dim, N_detections)`, L2-normalised.
-    /// Returns person ids in detection order.
-    ///
-    /// # Panics
-    /// Panics if `ndarray::concatenate` fails while extending `person_embeddings`.
     pub fn find(&mut self, embeddings: &Array2<f32>) -> Vec<usize> {
         let n_detections = embeddings.ncols();
         let mut ids: Vec<Option<usize>> = vec![None; n_detections];
@@ -101,8 +95,6 @@ impl IdentityGallery {
     }
 
     /// Update known persons' embeddings via EMA.
-    ///
-    /// `embeddings` has shape `(embedding_dim, N)` where `N == person_ids.len()`.
     pub fn update(&mut self, person_ids: &[usize], embeddings: &Array2<f32>) {
         for (k, &person_id) in person_ids.iter().enumerate() {
             self.ema_update(person_id, embeddings.column(k));

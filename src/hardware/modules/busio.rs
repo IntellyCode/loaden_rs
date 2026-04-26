@@ -1,7 +1,4 @@
 /// I2C bus abstraction.
-///
-/// The real-hw impl (backed by `rppal` or similar) will be added later behind the
-/// `hardware-pi` feature.  For now only the sim impl (`FakeI2c`) is provided.
 pub trait I2c: Send + Sync {
     /// Write `buffer` to `address`.
     fn writeto(&self, address: u8, buffer: &[u8]);

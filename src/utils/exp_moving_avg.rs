@@ -1,10 +1,6 @@
 use ndarray::Array1;
 
 /// Exponential Moving Average (EMA) calculator for scalar `f64` values.
-///
-/// # Parameters
-/// - `alpha`: Smoothing factor in `(0.0, 1.0]`.
-/// - `value`: Current EMA value (starts at `initial`).
 pub struct EmaScalar {
     pub alpha: f64,
     pub value: f64,
@@ -35,10 +31,6 @@ impl EmaScalar {
 }
 
 /// Exponential Moving Average (EMA) calculator for vector (`Array1<f64>`) values.
-///
-/// # Parameters
-/// - `alpha`: Smoothing factor in `(0.0, 1.0]`.
-/// - `value`: Current EMA vector.
 pub struct EmaVec {
     pub alpha: f64,
     pub value: Array1<f64>,

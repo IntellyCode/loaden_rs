@@ -43,8 +43,6 @@ struct RpiGpioInner {
 }
 
 /// Real GPIO controller for Raspberry Pi, backed by `rppal`.
-///
-/// `setmode` and `setwarnings` are no-ops because rppal always uses BCM numbering.
 pub struct RpiGpio {
     inner: Mutex<RpiGpioInner>,
     gpio: RppalGpio,

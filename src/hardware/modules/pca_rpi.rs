@@ -47,9 +47,6 @@ impl<E: std::fmt::Debug> From<PcaError<E>> for Error {
 type InnerDriver = Driver<I2c>;
 
 /// A single PWM channel on the real PCA9685.
-///
-/// Holds an `Arc<Mutex<_>>` back to the shared driver so `set_duty_cycle` can
-/// issue I2C writes without borrowing `RpiPca9685`.
 pub struct RpiPcaChannel {
     driver: Arc<Mutex<InnerDriver>>,
     idx: usize,
@@ -89,19 +86,6 @@ impl PcaChannel for RpiPcaChannel {
 }
 
 /// Real PCA9685 driver for Raspberry Pi.
-///
-/// # Example
-/// ```no_run
-/// # #[cfg(all(not(feature = "simulate"), target_os = "linux"))]
-/// # {
-/// use loaden_rs::hardware::modules::RpiPca9685;
-/// use loaden_rs::hardware::modules::Pca9685 as Pca9685Trait;
-///
-/// let mut pca = RpiPca9685::new(1, 0x40).unwrap();
-/// pca.set_frequency(50.0);
-/// pca.channel_mut(0).set_duty_cycle(32767); // ~50%
-/// # }
-/// ```
 pub struct RpiPca9685 {
     driver: Arc<Mutex<InnerDriver>>,
     channels: Vec<RpiPcaChannel>,
@@ -127,8 +111,6 @@ impl RpiPca9685 {
     }
 
     /// Convert a frequency in Hz to the PCA9685 prescale byte.
-    ///
-    /// Formula: `prescale = round(osc_clock / (4096 × freq)) − 1`; clamped to 3..=255.
     fn hz_to_prescale(hz: f64) -> u8 {
         const OSC_CLOCK: f64 = 25_000_000.0;
         ((OSC_CLOCK / (4096.0 * hz)).round() - 1.0).clamp(3.0, 255.0) as u8
