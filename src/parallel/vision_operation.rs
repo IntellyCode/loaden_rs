@@ -67,7 +67,6 @@ struct RealPipeline {
     active_tracks: PersonTrackMap,
     vision_processor: VisionProcessor,
     reid_refresh_interval: u32,
-    /// Embedding dimensionality expected from OSNet (default 512).
     embedding_dim: usize,
 }
 
@@ -113,7 +112,6 @@ impl VisionOperation {
         Self { context, hw, pipeline: None, frame_index: 0, name: "VisionOperation".to_string() }
     }
 
-    /// Return a shared handle to the context.
     #[must_use]
     pub fn context_handle(&self) -> Arc<Context<CtxMap>> { Arc::clone(&self.context) }
 
@@ -207,8 +205,8 @@ impl VisionOperation {
         let class_id = p.find_class.class_id as f32;
         let mut det6 = Array2::<f32>::zeros((n_det, 6));
         for i in 0..n_det {
-            det6[[i, 0]] = filtered[[i, 1]]; det6[[i, 1]] = filtered[[i, 0]]; // x1, y1
-            det6[[i, 2]] = filtered[[i, 3]]; det6[[i, 3]] = filtered[[i, 2]]; // x2, y2
+            det6[[i, 0]] = filtered[[i, 1]]; det6[[i, 1]] = filtered[[i, 0]];
+            det6[[i, 2]] = filtered[[i, 3]]; det6[[i, 3]] = filtered[[i, 2]];
             det6[[i, 4]] = filtered[[i, 4]]; det6[[i, 5]] = class_id;
         }
         let tracks = p.tracker.update(&det6);
