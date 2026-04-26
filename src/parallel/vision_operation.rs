@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Instant;
 
 use image::{ImageBuffer, Rgb, RgbImage};
 use ndarray::{Array2, IxDyn, s};
@@ -27,6 +28,39 @@ use crate::vision::inference::{BatchedOnnxInferenceModel, OnnxInferenceModel};
 use crate::vision::inference::{BatchedHailoInferenceModel, HailoInferenceModel};
 
 type CtxMap = HashMap<i32, HumanGuideWorldPoints>;
+
+/// Accumulates per-stage durations and emits averaged tab entries every `interval` frames.
+struct VisionProfile {
+    totals: HashMap<&'static str, f64>,
+    frame_count: u32,
+    interval: u32,
+}
+
+impl VisionProfile {
+    fn new(interval: u32) -> Self {
+        Self { totals: HashMap::new(), frame_count: 0, interval }
+    }
+
+    /// Add a duration (in seconds) for a named stage.
+    fn record(&mut self, stage: &'static str, dt: f64) {
+        *self.totals.entry(stage).or_insert(0.0) += dt;
+    }
+
+    /// Emit tab entries if the interval has been reached, then reset.
+    fn emit_if_due(&mut self, _op_name: &str) {
+        self.frame_count += 1;
+        if self.frame_count < self.interval {
+            return;
+        }
+        let n = f64::from(self.frame_count);
+        for (stage, &total) in &self.totals {
+            let avg_ms = (total * 1000.0 / n * 10.0).round() / 10.0;
+            crate::logs::tab(&format!("VisionProfile:{stage}_ms"), &format!("{avg_ms:.1}"));
+        }
+        self.frame_count = 0;
+        self.totals.clear();
+    }
+}
 
 fn load_yolo(path: &std::path::Path,
     #[cfg(all(not(feature = "simulate"), target_os = "linux"))] hw: Arc<HardwareContext>,
@@ -78,6 +112,7 @@ pub struct VisionOperation {
     pipeline: Option<Box<RealPipeline>>,
     frame_index: u32,
     name: String,
+    profile: VisionProfile,
 }
 
 impl VisionOperation {
@@ -105,11 +140,11 @@ impl VisionOperation {
             reid_refresh_interval: vcfg.reid.refresh_interval,
             embedding_dim: 512,
         });
-        Self { context, hw, pipeline: Some(pipeline), frame_index: 0, name: "VisionOperation".to_string() }
+        Self { context, hw, pipeline: Some(pipeline), frame_index: 0, name: "VisionOperation".to_string(), profile: VisionProfile::new(30) }
     }
 
     fn stub(context: Arc<Context<CtxMap>>, hw: Arc<HardwareContext>) -> Self {
-        Self { context, hw, pipeline: None, frame_index: 0, name: "VisionOperation".to_string() }
+        Self { context, hw, pipeline: None, frame_index: 0, name: "VisionOperation".to_string(), profile: VisionProfile::new(30) }
     }
 
     #[must_use]
@@ -179,9 +214,15 @@ impl VisionOperation {
     }
 
     fn run_real(&mut self, p: &mut RealPipeline) {
+        let t0 = Instant::now();
         let (color_frame, depth_frame): (ColorFrame, DepthFrame) = self.hw.camera().read();
+        let t_camera = Instant::now();
+
         let rgb_image = Self::color_to_rgb_image(&color_frame);
+        let t_arrays = Instant::now();
+
         let letterboxed = p.letterboxer.process(&rgb_image);
+        let t_letterbox = Instant::now();
         let (lh, lw) = letterboxed.dimensions();
         let img_arr = ndarray::Array::from_shape_vec(IxDyn(&[lh as usize, lw as usize, 3]), letterboxed.into_raw())
             .unwrap_or_else(|_| ndarray::Array::zeros(IxDyn(&[lh as usize, lw as usize, 3])));
@@ -190,6 +231,7 @@ impl VisionOperation {
             Ok(d) => d,
             Err(err) => { warn!(error=%err, "VisionOperation: YOLO inference failed; skipping frame"); self.context.write(HashMap::new()); return; }
         };
+        let t_inference = Instant::now();
         let det_per_class = Self::parse_yolo_output(&raw_detections);
         if det_per_class.is_empty() { self.context.write(HashMap::new()); return; }
 
@@ -210,15 +252,28 @@ impl VisionOperation {
             det6[[i, 4]] = filtered[[i, 4]]; det6[[i, 5]] = class_id;
         }
         let tracks = p.tracker.update(&det6);
+        let t_tracking = Instant::now();
         let reid_tracks = if tracks.nrows() > 0 {
             let pids = Self::person_ids_for_tracks(p, &mut self.frame_index, &rgb_image, &tracks);
             let mut rt = tracks.clone();
             for (i, pid) in pids.iter().enumerate() { rt[[i, 4]] = *pid as f32; }
             rt
         } else { tracks };
+        let t_reid = Instant::now();
+
         self.frame_index = (self.frame_index + 1) % p.reid_refresh_interval;
         self.context.write(run_vision_processor(&mut p.vision_processor, &depth_frame, &reid_tracks));
         debug!(n_tracks = reid_tracks.nrows(), "VisionOperation: frame processed");
+
+        self.profile.record("camera",    t_camera.duration_since(t0).as_secs_f64());
+        self.profile.record("arrays",    t_arrays.duration_since(t_camera).as_secs_f64());
+        self.profile.record("letterbox", t_letterbox.duration_since(t_arrays).as_secs_f64());
+        self.profile.record("inference", t_inference.duration_since(t_letterbox).as_secs_f64());
+        self.profile.record("tracking",  t_tracking.duration_since(t_inference).as_secs_f64());
+        self.profile.record("reid",      t_reid.duration_since(t_tracking).as_secs_f64());
+        self.profile.record("total",     t_reid.duration_since(t0).as_secs_f64());
+        let name = self.name.clone();
+        self.profile.emit_if_due(&name);
     }
 }
 
@@ -276,5 +331,23 @@ mod tests {
         assert!(op.pipeline.is_none());
         assert!(op.run_loop());
         assert!(op.context.read().unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_vision_profile_accumulates_and_resets() {
+        let mut prof = VisionProfile::new(3);
+        prof.record("camera", 0.01);
+        prof.record("inference", 0.05);
+        prof.emit_if_due("test"); // frame 1
+        assert_eq!(prof.frame_count, 1);
+        prof.record("camera", 0.02);
+        prof.record("inference", 0.03);
+        prof.emit_if_due("test"); // frame 2
+        assert_eq!(prof.frame_count, 2);
+        prof.record("camera", 0.03);
+        prof.record("inference", 0.07);
+        prof.emit_if_due("test"); // frame 3 — should emit and reset
+        assert_eq!(prof.frame_count, 0);
+        assert!(prof.totals.is_empty());
     }
 }
