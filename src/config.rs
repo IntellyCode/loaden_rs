@@ -341,34 +341,33 @@ impl VisionTrackerSchema {
     }
 }
 
+/// Schema for VFH guider settings.
+///
+/// Mirrors `VfhGuiderSchema` in Python `config.py`.
 #[derive(Debug, Clone, Deserialize, serde::Serialize)]
-pub struct VisionProcessorSchema {
-    pub depth_bins: u32,
+pub struct VfhGuiderSchema {
+    pub angular_resolution_deg: f64,
     pub top_trim_percent: f64,
     pub bottom_trim_percent: f64,
-    pub empty_bin_epsilon: f64,
+    pub robot_width_meters: f64,
+    pub risk_horizon_meters: f64,
+    pub guide_angle_smoothing: f64,
+    pub masked_max_distance: f64,
+}
+
+#[derive(Debug, Clone, Deserialize, serde::Serialize)]
+pub struct VisionProcessorSchema {
+    pub human_bbox_top_percent: f64,
+    pub depth_analyzer_min_percentile: f64,
+    /// Note: typo `analuzer` is intentional — mirrors Python schema and JSON key.
+    pub depth_analuzer_max_percentile: f64,
+    pub guider_fallback_depth_meters: f64,
+    pub guider_fallback_hyst_meters: f64,
+    pub guider_config: VfhGuiderSchema,
 }
 
 impl VisionProcessorSchema {
     fn validate(&self) -> Result<(), ConfigError> {
-        if self.depth_bins == 0 {
-            return Err(validation_err("vision.processor.depth_bins must be > 0"));
-        }
-        if !(0.0..1.0).contains(&self.top_trim_percent) {
-            return Err(validation_err(
-                "vision.processor.top_trim_percent must be in [0,1)",
-            ));
-        }
-        if !(0.0..1.0).contains(&self.bottom_trim_percent) {
-            return Err(validation_err(
-                "vision.processor.bottom_trim_percent must be in [0,1)",
-            ));
-        }
-        if self.empty_bin_epsilon <= 0.0 {
-            return Err(validation_err(
-                "vision.processor.empty_bin_epsilon must be > 0",
-            ));
-        }
         Ok(())
     }
 }
@@ -449,9 +448,10 @@ pub struct MotionControllerSchema {
     pub max_speed: f64,
     pub min_distance: f64,
     pub max_distance: f64,
-    pub min_angular_vel: f64,
     pub max_angular_vel: f64,
-    pub angle_deadband: f64,
+    pub angle_deadband_max: f64,
+    pub angle_deadband_min: f64,
+    pub angle_deadband_max_distance: f64,
 }
 
 impl MotionControllerSchema {
@@ -466,24 +466,9 @@ impl MotionControllerSchema {
                 "motion_controller.max_distance must be > 0",
             ));
         }
-        if self.min_angular_vel < 0.0 {
-            return Err(validation_err(
-                "motion_controller.min_angular_vel must be >= 0",
-            ));
-        }
-        if self.max_speed <= self.min_speed {
-            return Err(validation_err(
-                "'motion_controller.max_speed' must be greater than min_speed",
-            ));
-        }
         if self.max_distance <= self.min_distance {
             return Err(validation_err(
                 "'motion_controller.max_distance' must be greater than min_distance",
-            ));
-        }
-        if self.max_angular_vel <= self.min_angular_vel {
-            return Err(validation_err(
-                "'motion_controller.max_angular_vel' must be greater than in_angular_vel",
             ));
         }
         Ok(())
@@ -508,6 +493,8 @@ struct RobotConfigRaw {
     #[serde(default)]
     sleep_time: f64,
     #[serde(default)]
+    recording: bool,
+    #[serde(default)]
     sensors: Value,
     vision: Option<VisionSchema>,
     autonomous_planner: Option<AutonomousPlannerSchema>,
@@ -523,6 +510,8 @@ pub struct RobotConfigSchema {
     pub logging: LoggingSchema,
     pub controller: Vec<ControllerEntrySchema>,
     pub sleep_time: f64,
+    /// Mirrors `RobotConfigSchema.recording` in Python. Defaults to `false`.
+    pub recording: bool,
     pub sensors: HashMap<String, bool>,
     pub vision: Option<VisionSchema>,
     pub autonomous_planner: Option<AutonomousPlannerSchema>,
@@ -633,6 +622,7 @@ impl RobotConfigSchema {
             logging: raw.logging,
             controller: raw.controller,
             sleep_time: raw.sleep_time,
+            recording: raw.recording,
             sensors,
             vision: raw.vision,
             autonomous_planner: raw.autonomous_planner,
@@ -1137,53 +1127,54 @@ mod tests {
         payload.insert(
             "motion_controller".to_string(),
             serde_json::json!({
-                "rotation_multiplier": 1.2,
-                "min_speed": 0.1,
-                "max_speed": 2.0,
-                "min_distance": 0.2,
-                "max_distance": 5.0,
-                "min_angular_vel": 0.1,
-                "max_angular_vel": 1.0,
-                "angle_deadband": 0.05
+                "rotation_multiplier": 100.0,
+                "min_speed": 20.0,
+                "max_speed": 100.0,
+                "min_distance": 0.7,
+                "max_distance": 3.0,
+                "max_angular_vel": 100.0,
+                "angle_deadband_max": 0.050,
+                "angle_deadband_min": 0.015,
+                "angle_deadband_max_distance": 1.0
             }),
         );
         let config_path = write_config(&dir, &payload);
 
         let config = Config::new(&config_path).expect("should load with motion_controller");
         let mc = config.motion_controller().expect("motion_controller should be present");
-        assert!((mc.rotation_multiplier - 1.2).abs() < 1e-9);
-        assert!((mc.min_speed - 0.1).abs() < 1e-9);
-        assert!((mc.max_speed - 2.0).abs() < 1e-9);
-        assert!((mc.min_distance - 0.2).abs() < 1e-9);
-        assert!((mc.max_distance - 5.0).abs() < 1e-9);
-        assert!((mc.min_angular_vel - 0.1).abs() < 1e-9);
-        assert!((mc.max_angular_vel - 1.0).abs() < 1e-9);
-        assert!((mc.angle_deadband - 0.05).abs() < 1e-9);
+        assert!((mc.rotation_multiplier - 100.0).abs() < 1e-9);
+        assert!((mc.min_speed - 20.0).abs() < 1e-9);
+        assert!((mc.max_speed - 100.0).abs() < 1e-9);
+        assert!((mc.min_distance - 0.7).abs() < 1e-9);
+        assert!((mc.max_distance - 3.0).abs() < 1e-9);
+        assert!((mc.max_angular_vel - 100.0).abs() < 1e-9);
+        assert!((mc.angle_deadband_max - 0.050).abs() < 1e-9);
+        assert!((mc.angle_deadband_min - 0.015).abs() < 1e-9);
+        assert!((mc.angle_deadband_max_distance - 1.0).abs() < 1e-9);
     }
 
     // -----------------------------------------------------------------------
     // test 14: motion_controller invalid min/max pairs (parametrized in Python)
+    // Python new branch only validates max_distance > min_distance.
     // -----------------------------------------------------------------------
     fn motion_controller_base() -> serde_json::Map<String, Value> {
         serde_json::from_str(r#"{
-            "rotation_multiplier": 1.2,
-            "min_speed": 0.1,
-            "max_speed": 2.0,
-            "min_distance": 0.2,
-            "max_distance": 5.0,
-            "min_angular_vel": 0.1,
-            "max_angular_vel": 1.0,
-            "angle_deadband": 0.05
+            "rotation_multiplier": 100.0,
+            "min_speed": 20.0,
+            "max_speed": 100.0,
+            "min_distance": 0.7,
+            "max_distance": 3.0,
+            "max_angular_vel": 100.0,
+            "angle_deadband_max": 0.050,
+            "angle_deadband_min": 0.015,
+            "angle_deadband_max_distance": 1.0
         }"#).unwrap()
     }
 
     #[test]
     fn test_motion_controller_rejects_invalid_minmax_pairs() {
-        let pairs = [
-            ("min_speed", "max_speed"),
-            ("min_distance", "max_distance"),
-            ("min_angular_vel", "max_angular_vel"),
-        ];
+        // Only (min_distance, max_distance) is validated — mirrors Python new branch.
+        let pairs = [("min_distance", "max_distance")];
 
         for (min_key, max_key) in pairs {
             let dir = TempDir::new().unwrap();

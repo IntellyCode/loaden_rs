@@ -148,13 +148,14 @@ mod tests {
     fn make_motion_schema() -> MotionControllerSchema {
         MotionControllerSchema {
             rotation_multiplier: 25.0,
-            min_speed: 0.1,
+            min_speed: 20.0,
             max_speed: 100.0,
             min_distance: 0.3,
             max_distance: 3.0,
-            min_angular_vel: 0.1,
             max_angular_vel: 10.0,
-            angle_deadband: 0.05,
+            angle_deadband_max: 0.05,
+            angle_deadband_min: 0.01,
+            angle_deadband_max_distance: 1.5,
         }
     }
 

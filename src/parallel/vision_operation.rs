@@ -194,11 +194,14 @@ impl VisionOperation {
         let depth_intrinsics = hw.camera().depth_intrinsics();
 
         // Build VisionProcessor.
+        // TODO(task#16/vfh-port): HistogramGuider is being replaced by VfhGuider;
+        // until VfhGuider is ported, we supply HistogramGuiderParams from the
+        // guider_config trim fields and a fixed bin count / epsilon.
         let processor_params = HistogramGuiderParams {
-            depth_bins: vision_cfg.processor.depth_bins as usize,
-            top_trim_percent: vision_cfg.processor.top_trim_percent as f32,
-            bottom_trim_percent: vision_cfg.processor.bottom_trim_percent as f32,
-            empty_bin_epsilon: vision_cfg.processor.empty_bin_epsilon as f32,
+            depth_bins: 64,
+            top_trim_percent: vision_cfg.processor.guider_config.top_trim_percent as f32,
+            bottom_trim_percent: vision_cfg.processor.guider_config.bottom_trim_percent as f32,
+            empty_bin_epsilon: 1e-6_f32,
         };
         let vision_processor = VisionProcessor::new(processor_params, depth_intrinsics);
 
@@ -687,6 +690,7 @@ mod tests {
                 inverted: false,
             }],
             sleep_time: 0.01,
+            recording: false,
             sensors: HashMap::new(),
             vision: None,
             autonomous_planner: None,

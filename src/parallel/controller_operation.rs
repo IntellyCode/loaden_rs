@@ -146,6 +146,7 @@ mod tests {
                 },
             ],
             sleep_time: 0.0,
+            recording: false,
             sensors: HashMap::default(),
             vision: None,
             autonomous_planner: None,

@@ -99,6 +99,7 @@ mod tests {
                 inverted: false,
             }],
             sleep_time: 0.0,
+            recording: false,
             sensors: std::collections::HashMap::new(),
             vision: None,
             autonomous_planner: None,

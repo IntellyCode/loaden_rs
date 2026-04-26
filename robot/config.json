@@ -1,0 +1,145 @@
+{
+  "motors": [
+    {
+      "name": "fl_motor",
+      "rpwm": 1,
+      "lpwm": 0,
+      "r_en": 4,
+      "l_en": 17,
+      "reversed": false
+    },
+    {
+      "name": "fr_motor",
+      "rpwm": 13,
+      "lpwm": 12,
+      "r_en": 11,
+      "l_en": 0,
+      "reversed": true
+    },
+    {
+      "name": "br_motor",
+      "rpwm": 9,
+      "lpwm": 8,
+      "r_en": 10,
+      "l_en": 9,
+      "reversed": true
+    },
+    {
+      "name": "bl_motor",
+      "rpwm": 5,
+      "lpwm": 4,
+      "r_en": 27,
+      "l_en": 22,
+      "reversed": true
+    }
+  ],
+  "busses": {
+    "dc_pwm_frequency": 1000,
+    "dc_pwm_source": "pca",
+    "servo_pwm_frequency": 50,
+    "servo_pwm_source": "pca"
+  },
+  "logging": {
+    "path": "logs",
+    "default_level": "WARNING",
+    "mode": "tabular",
+    "module_levels": {
+      "robot.motion.controller": "INFO",
+      "robot.motion.drivers": "INFO"
+    }
+  },
+  "controller": [
+    {
+      "name": "left_stick_x",
+      "code": "ABS_X",
+      "max": 255,
+      "min": 0,
+      "default": 127,
+      "inverted": false
+    },
+    {
+      "name": "left_stick_y",
+      "code": "ABS_Y",
+      "max": 255,
+      "min": 0,
+      "default": 127,
+      "inverted": true
+    },
+    {
+      "name": "b_button",
+      "code": "BTN_EAST",
+      "default": 0,
+      "inverted": false
+    },
+    {
+      "name": "x_button",
+      "code": "BTN_NORTH",
+      "default": 0,
+      "inverted": false
+    },
+    {
+      "name": "left_thumb_button",
+      "code": "BTN_THUMBL",
+      "default": 0,
+      "inverted": false
+    }
+  ],
+  "sleep_time": 0.033,
+  "recording": true,
+  "sensors": {
+    "imu": true,
+    "microprocessor": true
+  },
+  "vision": {
+    "camera": {
+      "device": "/dev/video4",
+      "width": 848,
+      "height": 480,
+      "fps": 30
+    },
+    "inference": {
+      "model": "models/yolov11s.hef",
+      "min_conf": 0.6,
+      "cid": 0
+    },
+    "tracker": {
+      "buffer": 150
+    },
+    "processor": {
+      "human_bbox_top_percent": 0.5,
+      "depth_analyzer_min_percentile": 0.15,
+      "depth_analuzer_max_percentile": 0.35,
+      "guider_fallback_depth_meters": 0.5,
+      "guider_fallback_hyst_meters": 0.2,
+      "guider_config": {
+        "angular_resolution_deg": 2.0,
+        "top_trim_percent": 0.2,
+        "bottom_trim_percent": 0.1,
+        "robot_width_meters": 0.45,
+        "risk_horizon_meters": 2,
+        "guide_angle_smoothing": 0.9
+      }
+    },
+    "reid": {
+      "model": "models/osnet_x1_0.hef",
+      "refresh_interval": 5,
+      "similarity_threshold": 0.5,
+      "embedding_alpha": 0.3
+    }
+  },
+  "autonomous_planner": {
+    "guide_point_smoothing": 1.0,
+    "lookahead_distance_ratio": 0.6
+  },
+  "motion_controller": {
+    "rotation_multiplier": 100,
+    "min_speed": 20,
+    "max_speed": 100.0,
+    "min_distance": 0.7,
+    "max_distance": 3,
+    "max_angular_vel": 100.0,
+    "angle_deadband_max": 0.050,
+    "angle_deadband_min": 0.015,
+    "angle_deadband_max_distance": 1
+  }
+}

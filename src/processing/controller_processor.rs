@@ -120,6 +120,7 @@ mod tests {
             },
             controller: vec![entry],
             sleep_time: 0.02,
+            recording: false,
             sensors: HashMap::new(),
             vision: None,
             autonomous_planner: None,
