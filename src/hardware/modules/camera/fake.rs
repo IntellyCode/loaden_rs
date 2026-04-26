@@ -4,11 +4,10 @@ use super::frame::{ColorFrame, DepthFrame};
 use super::intrinsics::{DistortionModel, Intrinsics};
 use super::Camera;
 
-/// Fake camera for simulation mode — returns zeroed frames.
+/// Fake camera for simulation — returns zeroed frames.
 ///
-/// Mirrors `FakeCamera` from `robot/hardware/modules/camera/fake_camera.py`.
 /// Intrinsics mirror the Python `_FakeIntrinsics` helper:
-///   fx = fy = width, ppx = width/2, ppy = height/2, no distortion.
+/// `fx = fy = width`, `ppx = width/2`, `ppy = height/2`, no distortion.
 pub struct FakeCamera {
     width: u32,
     height: u32,
@@ -32,14 +31,7 @@ impl FakeCamera {
             coeffs: [0.0; 5],
             model: DistortionModel::None,
         };
-        Self {
-            width: 0,
-            height: 0,
-            fps: 0,
-            depth_intrinsics: dummy,
-            color_intrinsics: dummy,
-            is_setup: false,
-        }
+        Self { width: 0, height: 0, fps: 0, depth_intrinsics: dummy, color_intrinsics: dummy, is_setup: false }
     }
 }
 
@@ -57,10 +49,8 @@ impl Camera for FakeCamera {
         self.width = width;
         self.height = height;
         self.fps = fps;
-
-        // Build fake intrinsics mirroring Python's _FakeIntrinsics.
-        // width and height are camera frame dimensions (≤ 4K), so u32→f32 is exact.
-        #[allow(clippy::cast_precision_loss)] // camera dimensions ≤ 4K; u32→f32 is exact for all realistic values
+        // camera dimensions ≤ 4K; u32→f32 is exact for all realistic values
+        #[allow(clippy::cast_precision_loss)]
         let intrinsics = Intrinsics {
             width,
             height,
@@ -77,11 +67,8 @@ impl Camera for FakeCamera {
     }
 
     fn read(&mut self) -> (ColorFrame, DepthFrame) {
-        let h = self.height as usize;
-        let w = self.width as usize;
-        let color = ColorFrame::new(Array3::zeros((h, w, 3)));
-        let depth = DepthFrame::new(Array2::zeros((h, w)));
-        (color, depth)
+        let (h, w) = (self.height as usize, self.width as usize);
+        (ColorFrame::new(Array3::zeros((h, w, 3))), DepthFrame::new(Array2::zeros((h, w))))
     }
 
     fn depth_intrinsics(&self) -> Intrinsics {
@@ -92,9 +79,7 @@ impl Camera for FakeCamera {
         self.color_intrinsics
     }
 
-    fn close(&mut self) {
-        // Nothing to release for a fake camera.
-    }
+    fn close(&mut self) {}
 }
 
 #[cfg(test)]
