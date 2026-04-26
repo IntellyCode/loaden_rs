@@ -85,7 +85,8 @@ impl DataProcessor<(&NumpyFrame, &ndarray::Array2<f32>), HashMap<i32, HumanGuide
 
             let moving_entity = MovingEntity::from_camera_point(camera_point, person_id);
 
-            let guide_point = self.guider.borrow_mut().point(&moving_entity, depth_frame);
+            // TODO(task#19): pass real bbox columns from tracks instead of stub zeros.
+            let guide_point = self.guider.borrow_mut().point(&moving_entity, 0, 0, depth_frame);
 
             let human_world = self.projector.deproject(moving_entity.as_camera_point());
             let guide_world = self.projector.deproject(guide_point.as_camera_point());

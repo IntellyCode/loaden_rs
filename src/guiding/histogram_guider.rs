@@ -185,7 +185,13 @@ impl HistogramGuider {
 }
 
 impl Guider for HistogramGuider {
-    fn point(&mut self, moving_entity: &MovingEntity, depth_frame: &NumpyFrame) -> GuidePoint {
+    fn point(
+        &mut self,
+        moving_entity: &MovingEntity,
+        _x1: usize,
+        _x2: usize,
+        depth_frame: &NumpyFrame,
+    ) -> GuidePoint {
         let half_depth = moving_entity.point.depth as f32 / 2.0;
         self.update_histogram(depth_frame, half_depth);
         self.update_min_bin(moving_entity.point.x as i32);
@@ -299,7 +305,7 @@ mod tests {
             track_id: 1,
         };
 
-        let guide_point = guider.point(&entity, &depth_frame);
+        let guide_point = guider.point(&entity, 0, 0, &depth_frame);
 
         assert_abs_diff_eq!(guide_point.point.depth, 2.0, epsilon = 1e-9);
         assert_abs_diff_eq!(guide_point.point.y, 2.0, epsilon = 1e-9);
@@ -327,7 +333,7 @@ mod tests {
             track_id: 2,
         };
 
-        let guide_point = guider.point(&entity, &depth_frame);
+        let guide_point = guider.point(&entity, 0, 0, &depth_frame);
 
         assert_eq!(guider.default_bin, Some(1));
         assert_eq!(guider.min_bin, Some(1));
