@@ -1,6 +1,4 @@
 //! Real ADS1115 ADC driver backed by rppal I2C (Raspberry Pi only).
-//!
-//! Gated behind `#[cfg(feature = "hardware-rpi")]`.
 
 use std::cell::RefCell;
 
@@ -15,25 +13,19 @@ type Driver = Ads1x1x<I2c, ads1x1x::ic::Ads1115, ads1x1x::ic::Resolution16Bit, a
 
 /// Real ADS1115 implementation using rppal's I2C.
 ///
-/// The underlying driver takes `&mut self` for most operations, but the
-/// [`Ads1115`] trait exposes `read` as `&self`.  A [`RefCell`] provides the
-/// required interior mutability.
+/// The underlying driver takes `&mut self`, but [`Ads1115`] exposes `read` as `&self`.
+/// A [`RefCell`] provides the required interior mutability.
 pub struct RpiAds1115 {
     driver: RefCell<Driver>,
     gain: RefCell<i32>,
 }
 
 impl RpiAds1115 {
-    /// Open the I2C bus and construct the driver in one-shot mode.
-    ///
-    /// `i2c_bus` selects the hardware bus (e.g. `1` for `/dev/i2c-1`).
-    /// `address` is the 7-bit I2C address byte (e.g. `0x48` for ADDR→GND).
+    /// Open I2C bus `i2c_bus` and construct the driver in one-shot mode.
     pub fn new(i2c_bus: u8, address: u8) -> Result<Self, rppal::i2c::Error> {
         let i2c = I2c::with_bus(i2c_bus)?;
-        let target = addr_to_target(address);
-        let driver = Ads1x1x::new_ads1115(i2c, target);
         Ok(Self {
-            driver: RefCell::new(driver),
+            driver: RefCell::new(Ads1x1x::new_ads1115(i2c, addr_to_target(address))),
             gain: RefCell::new(1),
         })
     }
@@ -50,19 +42,7 @@ fn addr_to_target(address: u8) -> TargetAddr {
     }
 }
 
-/// Map integer gain codes (matching the Python/adafruit convention) to
-/// [`FullScaleRange`].
-///
-/// | gain code | FSR          | Python `gain` attribute |
-/// |-----------|--------------|-------------------------|
-/// | 2/3       | ±6.144 V     | `2/3`                   |
-/// | 1         | ±4.096 V     | `1`                     |
-/// | 2         | ±2.048 V     | `2` (default)           |
-/// | 4         | ±1.024 V     | `4`                     |
-/// | 8         | ±0.512 V     | `8`                     |
-/// | 16        | ±0.256 V     | `16`                    |
-///
-/// The adafruit library uses gain 1 = ±4.096 V, gain 2 = ±2.048 V, etc.
+/// Map integer gain codes (adafruit convention) to [`FullScaleRange`].
 fn gain_to_fsr(gain: i32) -> FullScaleRange {
     match gain {
         1 => FullScaleRange::Within4_096V,
@@ -81,8 +61,7 @@ impl Ads1115 for RpiAds1115 {
 
     fn set_gain(&mut self, gain: i32) {
         *self.gain.borrow_mut() = gain;
-        let fsr = gain_to_fsr(gain);
-        let _ = self.driver.borrow_mut().set_full_scale_range(fsr);
+        let _ = self.driver.borrow_mut().set_full_scale_range(gain_to_fsr(gain));
     }
 
     fn bits(&self) -> u8 {
@@ -91,8 +70,7 @@ impl Ads1115 for RpiAds1115 {
 
     /// Read the raw 16-bit signed value from the given single-ended channel (0-3).
     ///
-    /// Uses one-shot mode: triggers a conversion and blocks until the result is
-    /// ready.  Returns 0 on any error.
+    /// Uses one-shot mode: triggers a conversion and blocks until ready. Returns 0 on error.
     fn read(&self, channel: u8) -> i32 {
         let mut drv = self.driver.borrow_mut();
         let raw: nb::Result<i16, _> = match channel {
@@ -106,8 +84,8 @@ impl Ads1115 for RpiAds1115 {
     }
 }
 
-// SAFETY: `rppal::i2c::I2c` is `Send`.  We wrap with `RefCell` (not `Mutex`)
-// so `RpiAds1115` is `Send` but not `Sync`.  The trait bound requires both;
-// mark `Sync` explicitly — callers must not share a reference across threads
-// without their own synchronisation (e.g. `Mutex<Box<dyn Ads1115>>`).
+// SAFETY: `rppal::i2c::I2c` is `Send`. We wrap with `RefCell` (not `Mutex`) so
+// `RpiAds1115` is `Send` but not `Sync`. The trait bound requires both; mark `Sync`
+// explicitly — callers must not share a reference across threads without their own
+// synchronisation (e.g. `Mutex<Box<dyn Ads1115>>`).
 unsafe impl Sync for RpiAds1115 {}
