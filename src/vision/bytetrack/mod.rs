@@ -8,10 +8,7 @@ use pathfinding::matrix::Matrix;
 /// Axis-aligned bounding box in pixel coordinates.
 #[derive(Debug, Clone, Copy)]
 pub struct BoundingBox {
-    pub x1: f32,
-    pub y1: f32,
-    pub x2: f32,
-    pub y2: f32,
+    pub x1: f32, pub y1: f32, pub x2: f32, pub y2: f32,
 }
 
 impl BoundingBox {
@@ -24,7 +21,6 @@ impl BoundingBox {
     pub fn aspect(&self) -> f32 { self.width() / self.height().max(1e-6) }
 }
 
-/// IoU distance between two boxes: `1.0 - IoU`.
 #[allow(clippy::similar_names)]
 fn iou_distance(a: &BoundingBox, b: &BoundingBox) -> f32 {
     let inter = ((a.x2.min(b.x2) - a.x1.max(b.x1)).max(0.0))
@@ -33,13 +29,10 @@ fn iou_distance(a: &BoundingBox, b: &BoundingBox) -> f32 {
     if union <= 0.0 { 1.0 } else { 1.0 - inter / union }
 }
 
-/// Bounding-box Kalman filter in XYAH space.
-/// State: `[cx, cy, a, h, vcx, vcy, va, vh]`; observation: `[cx, cy, a, h]`.
+/// Bounding-box Kalman filter in XYAH space (`[cx, cy, a, h, vcx, vcy, va, vh]`).
 #[derive(Debug, Clone)]
 pub struct KalmanFilter {
-    /// Mean state estimate (8-vector).
     pub mean: SVector<f64, 8>,
-    /// Covariance of state estimate (8×8).
     pub covariance: SMatrix<f64, 8, 8>,
 }
 
@@ -70,7 +63,6 @@ fn diag4(stds: &[f64; 4]) -> SMatrix<f64, 4, 4> {
     m
 }
 
-/// Build process noise Q scaled by height `h`.
 fn process_noise(h: f64) -> SMatrix<f64, 8, 8> {
     diag8(&[
         STD_WEIGHT_POS * h, STD_WEIGHT_POS * h, 1e-2, STD_WEIGHT_POS * h,
@@ -86,7 +78,6 @@ impl KalmanFilter {
         let mean = SVector::<f64, 8>::from_column_slice(&[
             meas[0], meas[1], meas[2], h, 0.0, 0.0, 0.0, 0.0,
         ]);
-        // Initial covariance: 2x pos weight, 10x vel weight.
         let cov = diag8(&[
             2.0 * STD_WEIGHT_POS * h, 2.0 * STD_WEIGHT_POS * h, 1e-2,
             2.0 * STD_WEIGHT_POS * h,
@@ -96,7 +87,7 @@ impl KalmanFilter {
         KalmanFilter { mean, covariance: cov }
     }
 
-    /// Prediction step: advance state one time step.
+    /// Advance state one time step.
     pub fn predict(&mut self) {
         let f = motion_matrix();
         let q = process_noise(self.mean[3].abs().max(1.0));
@@ -111,7 +102,7 @@ impl KalmanFilter {
         (h_obs * self.mean, h_obs * self.covariance * h_obs.transpose() + r)
     }
 
-    /// Update step: correct state with measurement `[cx, cy, a, h]`.
+    /// Correct state with measurement `[cx, cy, a, h]`.
     ///
     /// # Panics
     /// Panics if projected covariance is not positive-definite.
@@ -181,7 +172,6 @@ impl Track {
     }
 }
 
-/// Convert `BoundingBox` to XYAH measurement `[cx, cy, aspect, height]`.
 fn bbox_to_xyah(b: &BoundingBox) -> SVector<f64, 4> {
     let h = f64::from(b.height());
     SVector::<f64, 4>::new(f64::from(b.cx()), f64::from(b.cy()), f64::from(b.width()) / h.max(1e-6), h)
@@ -255,22 +245,15 @@ impl ByteTrack {
     #[must_use]
     pub fn new(track_buffer: u32) -> Self {
         ByteTrack {
-            tracks: Vec::new(),
-            next_track_id: 1,
-            track_buffer,
-            match_thresh_high: 0.8,
-            match_thresh_low: 0.5,
-            new_track_thresh: 0.6,
-            track_high_thresh: 0.6,
-            track_low_thresh: 0.1,
-            frame_id: 0,
+            tracks: Vec::new(), next_track_id: 1, track_buffer,
+            match_thresh_high: 0.8, match_thresh_low: 0.5,
+            new_track_thresh: 0.6, track_high_thresh: 0.6,
+            track_low_thresh: 0.1, frame_id: 0,
         }
     }
 
-    /// Advance the tracker by one frame.
-    ///
-    /// `detections` shape: `(N, 6)` — `[x1, y1, x2, y2, score, class_id]`.
-    /// Returns confirmed tracks `(M, 7)` — `[x1, y1, x2, y2, track_id, score, class_id]`.
+    /// Advance by one frame. `detections`: `(N, 6)` — `[x1,y1,x2,y2,score,class_id]`.
+    /// Returns confirmed tracks `(M, 7)` — `[x1,y1,x2,y2,track_id,score,class_id]`.
     pub fn update(&mut self, detections: &Array2<f32>) -> Array2<f32> {
         self.frame_id += 1;
 
@@ -296,7 +279,6 @@ impl ByteTrack {
         let pool_indices: Vec<usize> = active_indices.iter().chain(lost_indices.iter()).copied().collect();
         let pool_refs: Vec<&Track> = pool_indices.iter().map(|i| &self.tracks[*i]).collect();
 
-        // Stage 1: high-score detections → full track pool.
         let high_boxes: Vec<BoundingBox> = high_dets.iter().map(|(b, _, _)| *b).collect();
         let (matches1, u_pool, u_high) = linear_assignment(&pool_refs, &high_boxes, self.match_thresh_high);
 
@@ -308,7 +290,6 @@ impl ByteTrack {
             matched_track_flags[*pi] = true;
         }
 
-        // Stage 2: low-score detections → unmatched active tracks only.
         let u_active_unmatched: Vec<usize> = u_pool.iter()
             .filter(|&&pi| matches!(self.tracks[pool_indices[pi]].state,
                 TrackState::Confirmed | TrackState::Tentative))
@@ -327,7 +308,6 @@ impl ByteTrack {
             matched_track_flags[pi] = true;
         }
 
-        // Unmatched active tracks in both stages → Lost.
         for &pi in &u_pool {
             let ti = pool_indices[pi];
             let in_stage2_unmatched = u_active_unmatched.contains(&pi)
@@ -339,7 +319,6 @@ impl ByteTrack {
             }
         }
 
-        // Unmatched high-score detections → new tracks.
         for &di in &u_high {
             let (bbox, score, cls) = high_dets[di];
             if score < self.new_track_thresh { continue; }
@@ -348,7 +327,6 @@ impl ByteTrack {
             self.tracks.push(Track::new(id, bbox, score, cls));
         }
 
-        // Remove stale lost tracks.
         for t in &mut self.tracks {
             if t.state == TrackState::Lost && t.frames_since_update > self.track_buffer {
                 t.state = TrackState::Removed;
@@ -362,18 +340,13 @@ impl ByteTrack {
         let mut out = Array2::<f32>::zeros((n, 7));
         #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
         for (i, t) in confirmed.iter().enumerate() {
-            out[[i, 0]] = t.last_box.x1;
-            out[[i, 1]] = t.last_box.y1;
-            out[[i, 2]] = t.last_box.x2;
-            out[[i, 3]] = t.last_box.y2;
-            out[[i, 4]] = t.id as f32;
-            out[[i, 5]] = t.score;
-            out[[i, 6]] = t.class_id;
+            out[[i, 0]] = t.last_box.x1; out[[i, 1]] = t.last_box.y1;
+            out[[i, 2]] = t.last_box.x2; out[[i, 3]] = t.last_box.y2;
+            out[[i, 4]] = t.id as f32; out[[i, 5]] = t.score; out[[i, 6]] = t.class_id;
         }
         out
     }
 
-    /// Access the current track list.
     #[must_use]
     pub fn tracks(&self) -> &[Track] { &self.tracks }
 }
@@ -409,7 +382,7 @@ mod tests {
     }
 
     #[test]
-    fn test_missing_detection_marks_track_lost_then_removed() {
+    fn test_missing_detection_marks_track_removed() {
         let track_buffer = 3u32;
         let mut tracker = ByteTrack::new(track_buffer);
         let dets = det(100.0, 100.0, 200.0, 200.0, 0.9);
