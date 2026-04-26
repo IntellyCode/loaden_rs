@@ -20,7 +20,6 @@ use crate::planning::{Intent, ManualPlanner};
 use crate::processing::ControllerProcessor;
 use crate::runtime::executor::Executor;
 
-// Feature-gated gamepad selection: FakeGamepad in simulate, GilrsGamepad otherwise.
 #[cfg(feature = "simulate")]
 use crate::hardware::FakeGamepad;
 #[cfg(feature = "simulate")]
@@ -91,12 +90,8 @@ impl ManualRobot {
             driver_op_for_runner: Some(driver_for_runner),
             executor: Executor::new(capabilities),
             planner: ManualPlanner::new(base_op_id.clone()),
-            controller_runner: OperationRunner::new(
-                "ControllerOperation".to_string(), Duration::from_millis(1), false,
-            ),
-            driver_runner: OperationRunner::new(
-                "BaseDriverOperation".to_string(), Duration::from_millis(10), true,
-            ),
+            controller_runner: OperationRunner::new("ControllerOperation".to_string(), Duration::from_millis(1), false),
+            driver_runner: OperationRunner::new("BaseDriverOperation".to_string(), Duration::from_millis(10), true),
             base_op_id,
             shutdown_requested: Arc::new(AtomicBool::new(false)),
         }
@@ -110,22 +105,15 @@ impl ManualRobot {
     /// Panics if called a second time (operations are consumed on first call).
     pub fn run(&mut self) {
         info!("ManualRobot: starting operations");
-
-        self.controller_runner.start(
-            self.controller_op.take().expect("ManualRobot::run called twice"),
-        );
-        self.driver_runner.start(
-            self.driver_op_for_runner.take().expect("ManualRobot::run called twice"),
-        );
-
+        self.controller_runner.start(self.controller_op.take().expect("ManualRobot::run called twice"));
+        self.driver_runner.start(self.driver_op_for_runner.take().expect("ManualRobot::run called twice"));
         info!("ManualRobot running");
 
         let flag = Arc::clone(&self.shutdown_requested);
         ctrlc::set_handler(move || {
             eprintln!("\nSIGINT received — requesting shutdown");
             flag.store(true, Ordering::SeqCst);
-        })
-        .expect("installing Ctrl+C handler");
+        }).expect("installing Ctrl+C handler");
 
         let sleep_dur = Duration::from_secs_f64(self.config.sleep_time());
 
@@ -134,25 +122,19 @@ impl ManualRobot {
                 info!("ManualRobot: shutdown flag set, exiting loop");
                 break;
             }
-
             let Ok(snapshot) = self.context.read() else {
                 thread::sleep(Duration::from_millis(1));
                 continue;
             };
-
             if snapshot.get_value("b_button").is_some_and(|v| v != 0.0) {
                 info!("ManualRobot: b_button pressed, stopping");
                 break;
             }
-
             let intent = self.planner.step(&snapshot.values);
             if let Err(e) = self.executor.execute(intent) {
                 warn!(error = %e, "ManualRobot: executor error");
             }
-
-            if sleep_dur > Duration::ZERO {
-                thread::sleep(sleep_dur);
-            }
+            if sleep_dur > Duration::ZERO { thread::sleep(sleep_dur); }
         }
 
         let mut stop_intent = Intent::new();
@@ -164,7 +146,6 @@ impl ManualRobot {
         self.controller_runner.request_stop();
         self.driver_runner.join(Some(Duration::from_secs(5)));
         self.controller_runner.join(Some(Duration::from_secs(5)));
-
         info!("ManualRobot shutdown complete");
     }
 }

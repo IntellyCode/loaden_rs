@@ -58,15 +58,9 @@ impl HistogramGuider {
         });
 
         Self {
-            params,
-            intrinsics,
-            top_trim,
-            bottom_trim,
-            depth_bin_boundaries,
-            bin_counts,
+            params, intrinsics, top_trim, bottom_trim, depth_bin_boundaries, bin_counts,
             depth_histogram: Array1::<f32>::zeros(params.depth_bins),
-            min_bin: None,
-            default_bin: None,
+            min_bin: None, default_bin: None,
         }
     }
 
@@ -75,8 +69,7 @@ impl HistogramGuider {
     /// Mirrors `np.add.reduceat(depth_trimmed, boundaries[:-1], axis=1).sum(axis=0)`.
     pub fn update_histogram(&mut self, depth_frame: &NumpyFrame, half_depth: f32) {
         let data = depth_frame.get_data();
-        let h = self.intrinsics.height as usize;
-        let row_end = h - self.bottom_trim;
+        let row_end = self.intrinsics.height as usize - self.bottom_trim;
         let n_bins = self.params.depth_bins;
         let mut sums = Array1::<f32>::zeros(n_bins);
 
@@ -92,12 +85,9 @@ impl HistogramGuider {
             }
         }
 
-        for (s, &c) in sums.iter_mut().zip(self.bin_counts.iter()) {
-            *s /= c.max(1.0);
-        }
+        for (s, &c) in sums.iter_mut().zip(self.bin_counts.iter()) { *s /= c.max(1.0); }
         let min_val = sums.iter().copied().fold(f32::INFINITY, f32::min);
-        let min_val = if min_val.is_infinite() { 0.0 } else { min_val };
-        sums.mapv_inplace(|v| v - min_val);
+        sums.mapv_inplace(|v| v - if min_val.is_infinite() { 0.0 } else { min_val });
         self.depth_histogram = sums;
     }
 
@@ -106,15 +96,13 @@ impl HistogramGuider {
     /// Mirrors Python's `np.searchsorted(boundaries, x, "right") - 1` clamped to 0,
     /// then `np.flatnonzero` + argmin with last-wins tie-break.
     pub fn update_min_bin(&mut self, x_human: i32) {
-        let boundaries = &self.depth_bin_boundaries;
-        let n_full = boundaries.len();
-        let search_slice = boundaries.slice(s![1..n_full - 1]);
+        let n_full = self.depth_bin_boundaries.len();
+        let search_slice = self.depth_bin_boundaries.slice(s![1..n_full - 1]);
         let straight_bin = search_slice.iter().filter(|&&b| b <= x_human).count();
         self.default_bin = Some(straight_bin);
 
         let epsilon = self.params.empty_bin_epsilon;
-        let n_bins = self.params.depth_bins;
-        let empty_bins: Vec<usize> = (0..n_bins)
+        let empty_bins: Vec<usize> = (0..self.params.depth_bins)
             .filter(|&i| self.depth_histogram[i] < epsilon)
             .collect();
 
@@ -125,12 +113,10 @@ impl HistogramGuider {
 
         let min_offset = empty_bins.iter()
             .map(|&i| (i as isize - straight_bin as isize).unsigned_abs())
-            .min()
-            .unwrap();
-        let chosen = empty_bins.iter().copied()
+            .min().unwrap();
+        self.min_bin = Some(empty_bins.iter().copied()
             .rfind(|&i| (i as isize - straight_bin as isize).unsigned_abs() == min_offset)
-            .unwrap();
-        self.min_bin = Some(chosen);
+            .unwrap());
     }
 }
 
@@ -160,22 +146,14 @@ mod tests {
     use crate::hardware::{DistortionModel, Intrinsics, NumpyFrame};
 
     fn default_params() -> HistogramGuiderParams {
-        HistogramGuiderParams {
-            depth_bins: 3,
-            top_trim_percent: 0.0,
-            bottom_trim_percent: 0.0,
-            empty_bin_epsilon: 0.5,
-        }
+        HistogramGuiderParams { depth_bins: 3, top_trim_percent: 0.0, bottom_trim_percent: 0.0, empty_bin_epsilon: 0.5 }
     }
 
-    /// Mirrors Python's `_FakeIntrinsics(width, height)`: fx=width, fy=width, ppx=width/2, ppy=height/2.
     fn fake_intrinsics(width: u32, height: u32) -> Intrinsics {
         Intrinsics {
-            width, height,
-            fx: width as f32, fy: width as f32,
+            width, height, fx: width as f32, fy: width as f32,
             ppx: width as f32 / 2.0, ppy: height as f32 / 2.0,
-            coeffs: [0.0; 5],
-            model: DistortionModel::None,
+            coeffs: [0.0; 5], model: DistortionModel::None,
         }
     }
 
@@ -204,7 +182,7 @@ mod tests {
     }
 
     #[test]
-    fn test_update_min_bin_keeps_straight_bin_when_no_empty_bins_at_all() {
+    fn test_update_min_bin_keeps_straight_bin_when_no_empty_bins() {
         let mut guider = default_guider();
         guider.depth_bin_boundaries = array![0, 10, 20, 30];
         guider.depth_histogram = array![1.0_f32, 1.0, 1.0];
@@ -236,15 +214,10 @@ mod tests {
         let mut depth = Array2::<f32>::ones((10, 30));
         depth.slice_mut(s![.., 10..20]).fill(2.0);
         let depth_frame = NumpyFrame::new(depth);
-        let entity = MovingEntity {
-            point: CameraPoint { x: 15.0, y: 5.0, depth: 4.0 },
-            track_id: 2,
-        };
+        let entity = MovingEntity { point: CameraPoint { x: 15.0, y: 5.0, depth: 4.0 }, track_id: 2 };
         let guide_point = guider.point(&entity, 0, 0, &depth_frame);
         assert_eq!(guider.default_bin, Some(1));
         assert_eq!(guider.min_bin, Some(1));
-        assert_eq!(guide_point, GuidePoint {
-            point: CameraPoint { x: 15.0, y: 5.0, depth: 2.0 }
-        });
+        assert_eq!(guide_point, GuidePoint { point: CameraPoint { x: 15.0, y: 5.0, depth: 2.0 } });
     }
 }

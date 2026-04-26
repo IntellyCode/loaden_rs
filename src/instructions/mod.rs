@@ -43,9 +43,7 @@ impl InstructionQueue {
     /// Panics if the mutex is poisoned.
     pub fn put(&self, item: Box<dyn BaseDriverInstruction>) {
         let mut g = self.inner.lock().expect("instruction queue mutex poisoned");
-        if self.maxsize > 0 {
-            while g.len() >= self.maxsize { g.pop_front(); }
-        }
+        if self.maxsize > 0 { while g.len() >= self.maxsize { g.pop_front(); } }
         g.push_back(item);
         self.not_empty.notify_one();
     }
@@ -130,6 +128,18 @@ mod tests {
     }
 
     #[test]
+    fn test_queue_get_nowait_returns_none_when_empty() {
+        assert!(InstructionQueue::new(5).get_nowait().is_none());
+    }
+
+    #[test]
+    fn test_queue_get_blocking_returns_item() {
+        let q = Arc::new(InstructionQueue::new(5));
+        q.put(Box::new(EmptyInstruction::new()));
+        assert_eq!(q.get_blocking().name(), "EmptyInstruction");
+    }
+
+    #[test]
     fn test_queue_evicts_oldest_when_full() {
         use crate::instructions::base_driver::Rotate;
         let q = InstructionQueue::new(2);
@@ -141,12 +151,7 @@ mod tests {
     }
 
     #[test]
-    fn test_queue_get_nowait_returns_none_when_empty() {
-        assert!(InstructionQueue::new(5).get_nowait().is_none());
-    }
-
-    #[test]
-    fn test_queue_get_blocking_returns_item() {
+    fn test_queue_get_blocking() {
         let q = Arc::new(InstructionQueue::new(5));
         q.put(Box::new(EmptyInstruction::new()));
         assert_eq!(q.get_blocking().name(), "EmptyInstruction");
