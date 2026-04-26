@@ -33,8 +33,8 @@ pub fn setup_logging(
             let _ = write!(filter_str, ",{module}={}", normalise_level(lvl));
         }
     }
-    let env_filter = EnvFilter::try_new(&filter_str).unwrap_or_else(|_| EnvFilter::new("info"));
-    let registry = tracing_subscriber::registry().with(env_filter);
+    let make_filter = || EnvFilter::try_new(&filter_str).unwrap_or_else(|_| EnvFilter::new("info"));
+    let registry = tracing_subscriber::registry();
 
     if mode == Some("tabular") {
         let table_state = Arc::new(Mutex::new(BTreeMap::<String, String>::new()));
@@ -44,7 +44,7 @@ pub fn setup_logging(
             std::fs::create_dir_all(dir).expect("failed to create log directory");
             let _ = registry
                 .with(tabular_layer)
-                .with(fmt::layer().with_writer(rolling::daily(dir, "robot.log")).with_ansi(false))
+                .with(fmt::layer().with_writer(rolling::daily(dir, "robot.log")).with_ansi(false).with_filter(make_filter()))
                 .try_init();
         } else {
             let _ = registry.with(tabular_layer).try_init();
@@ -52,11 +52,11 @@ pub fn setup_logging(
     } else if let Some(dir) = path {
         std::fs::create_dir_all(dir).expect("failed to create log directory");
         let _ = registry
-            .with(fmt::layer().with_writer(rolling::daily(dir, "robot.log")))
-            .with(fmt::layer().with_writer(std::io::stderr))
+            .with(fmt::layer().with_writer(rolling::daily(dir, "robot.log")).with_filter(make_filter()))
+            .with(fmt::layer().with_writer(std::io::stderr).with_filter(make_filter()))
             .try_init();
     } else {
-        let _ = registry.with(fmt::layer().with_writer(std::io::stderr)).try_init();
+        let _ = registry.with(fmt::layer().with_writer(std::io::stderr).with_filter(make_filter())).try_init();
     }
 }
 

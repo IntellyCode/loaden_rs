@@ -236,12 +236,12 @@ fn build_input_vstream_params(info: &hailo_vstream_info_t, timeout_ms: u32) -> h
     result
 }
 
-/// NMS outputs pass through their native format; non-NMS use NHWC float32.
+/// Honor the HEF's native output order; force float32 type for non-NMS streams.
 fn build_output_vstream_params(info: &hailo_vstream_info_t, timeout_ms: u32) -> hailo_output_vstream_params_by_name_t {
     let fmt = if is_nms_order(info.format.order) {
         hailo_format_t { type_: info.format.type_, order: info.format.order, flags: HAILO_FORMAT_FLAGS_NONE }
     } else {
-        make_format(HAILO_FORMAT_TYPE_FLOAT32)
+        hailo_format_t { type_: HAILO_FORMAT_TYPE_FLOAT32, order: info.format.order, flags: HAILO_FORMAT_FLAGS_NONE }
     };
     let params = default_vstream_params(fmt, timeout_ms);
     let mut result = hailo_output_vstream_params_by_name_t { name: [0u8; 128], params };
