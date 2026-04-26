@@ -1,17 +1,4 @@
 //! GPIO-backed DC motor implementation.
-//!
-//! Mirrors `robot/motion/motor/dc_motor.py`.
-//!
-//! Each `DCMotor` has two PWM outputs (`rpwm` / `lpwm`) for forward and
-//! reverse direction and two enable pins (`r_en` / `l_en`).  Speed is
-//! normalised to −100..100 %.
-//!
-//! # Lifecycle guard
-//!
-//! The lifecycle guard (`start`/`stop` idempotency + logging) is implemented
-//! inline in each concrete motor rather than via a shared trait-with-defaults.
-//! This avoids the accessor-method tax (`fn state(&self) → &MotorState`) while
-//! keeping the logic trivially readable.
 
 use std::sync::Arc;
 
@@ -22,33 +9,26 @@ use crate::hardware::{HardwareContext, HIGH, LOW, OUT};
 use crate::motion::motor::base_motor::{lifecycle_start, lifecycle_started, lifecycle_stop, lifecycle_stopped};
 use crate::motion::motor::{MotorError, MotorProtocol, PwmPin};
 
-// ---------------------------------------------------------------------------
-// DCMotor
-// ---------------------------------------------------------------------------
-
 pub struct DCMotor {
     name: String,
     hardware_context: Arc<HardwareContext>,
     running: bool,
-
     frequency: u32,
     rpwm_pin: u32,
     lpwm_pin: u32,
     r_en_pin: u32,
     l_en_pin: u32,
     pwm_source: String,
-
     pwm_forward: Option<PwmPin>,
     pwm_reverse: Option<PwmPin>,
     setup_complete: bool,
 }
 
 impl DCMotor {
-    /// Construct a new `DCMotor` by resolving pins from configuration.
+    /// Construct a `DCMotor` by resolving pins from configuration.
     ///
     /// # Errors
-    /// Returns [`MotorError::Configuration`] if the motor name is absent
-    /// from the configuration or if configuration values are invalid.
+    /// Returns [`MotorError::Configuration`] if the motor name is absent from config.
     pub fn new(
         config: &Config,
         hardware_context: Arc<HardwareContext>,
@@ -61,23 +41,14 @@ impl DCMotor {
             .motors()
             .iter()
             .find(|m| m.name == name)
-            .ok_or_else(|| {
-                MotorError::Configuration(format!(
-                    "Motor '{name}' not found in configuration."
-                ))
-            })?;
-
-        let rpwm_pin = motor_cfg.rpwm;
-        let lpwm_pin = motor_cfg.lpwm;
-        let r_en_pin = motor_cfg.r_en;
-        let l_en_pin = motor_cfg.l_en;
+            .ok_or_else(|| MotorError::Configuration(format!("Motor '{name}' not found in configuration.")))?;
 
         debug!(
             motor = name,
-            rpwm = rpwm_pin,
-            lpwm = lpwm_pin,
-            r_en = r_en_pin,
-            l_en = l_en_pin,
+            rpwm = motor_cfg.rpwm,
+            lpwm = motor_cfg.lpwm,
+            r_en = motor_cfg.r_en,
+            l_en = motor_cfg.l_en,
             "Motor pins resolved"
         );
 
@@ -86,10 +57,10 @@ impl DCMotor {
             hardware_context,
             running: false,
             frequency,
-            rpwm_pin,
-            lpwm_pin,
-            r_en_pin,
-            l_en_pin,
+            rpwm_pin: motor_cfg.rpwm,
+            lpwm_pin: motor_cfg.lpwm,
+            r_en_pin: motor_cfg.r_en,
+            l_en_pin: motor_cfg.l_en,
             pwm_source,
             pwm_forward: None,
             pwm_reverse: None,
@@ -97,13 +68,7 @@ impl DCMotor {
         })
     }
 
-    // -----------------------------------------------------------------------
-    // MotorProtocol impl
-    // -----------------------------------------------------------------------
-
-    /// Update the duty cycle without going through the lifecycle guard.
-    ///
-    /// If the motor is not yet running, delegates to `start`.
+    /// Update duty cycle; delegates to `start` if the motor is not yet running.
     pub fn set_speed(&mut self, speed: f64) {
         debug!(motor = self.name, speed, "Updating motor speed");
         let value = match self.normalize_speed(speed) {
@@ -114,44 +79,25 @@ impl DCMotor {
             }
         };
         if !self.running {
-            debug!(motor = self.name, "Motor not running; delegating to start");
             self.start(value);
             return;
         }
         self.apply_speed(value);
     }
 
-    // -----------------------------------------------------------------------
-    // Internal helpers
-    // -----------------------------------------------------------------------
-
     fn setup_pwm(&mut self) -> Result<(), MotorError> {
         if self.setup_complete {
             return Ok(());
         }
-
         {
             let gpio = self.hardware_context.gpio.lock().expect("gpio mutex poisoned");
             gpio.setup(self.r_en_pin, OUT);
             gpio.setup(self.l_en_pin, OUT);
         }
-
-        let forward = PwmPin::new(
-            Arc::clone(&self.hardware_context),
-            &self.pwm_source,
-            self.rpwm_pin,
-            self.frequency,
-        )?;
-        let reverse = PwmPin::new(
-            Arc::clone(&self.hardware_context),
-            &self.pwm_source,
-            self.lpwm_pin,
-            self.frequency,
-        )?;
-
+        let forward = PwmPin::new(Arc::clone(&self.hardware_context), &self.pwm_source, self.rpwm_pin, self.frequency)?;
+        let reverse = PwmPin::new(Arc::clone(&self.hardware_context), &self.pwm_source, self.lpwm_pin, self.frequency)?;
         forward.start(0.0);
         reverse.start(0.0);
-
         self.pwm_forward = Some(forward);
         self.pwm_reverse = Some(reverse);
         self.setup_complete = true;
@@ -164,9 +110,10 @@ impl DCMotor {
             return;
         }
         let level = if enabled { HIGH } else { LOW };
-        let gpio = self.hardware_context.gpio.lock().expect("gpio mutex poisoned");
-        gpio.output(self.r_en_pin, level);
-        gpio.output(self.l_en_pin, level);
+        self.hardware_context.gpio.lock().expect("gpio mutex poisoned")
+            .output(self.r_en_pin, level);
+        self.hardware_context.gpio.lock().expect("gpio mutex poisoned")
+            .output(self.l_en_pin, level);
     }
 
     fn assert_ready(&self) -> Result<(), MotorError> {
@@ -228,12 +175,7 @@ impl DCMotor {
         Ok(clamped)
     }
 
-    /// Stop PWM channels and release configured GPIO pins.
-    ///
-    /// Mirrors `DCMotor._cleanup()`.
-    ///
-    /// # Panics
-    /// Panics if the GPIO mutex is poisoned.
+    /// Stop PWM channels and release GPIO pins.
     pub fn cleanup(&mut self) {
         if !self.setup_complete {
             return;
@@ -246,12 +188,8 @@ impl DCMotor {
                 r.change_duty_cycle(0.0);
             }
         }
-        if let Some(f) = fwd {
-            f.stop();
-        }
-        if let Some(r) = rev {
-            r.stop();
-        }
+        if let Some(f) = fwd { f.stop(); }
+        if let Some(r) = rev { r.stop(); }
         self.set_enable(false);
         let mut cleanup_pins = vec![self.r_en_pin, self.l_en_pin];
         if self.pwm_source == "gpio" {
@@ -270,13 +208,8 @@ impl DCMotor {
 }
 
 impl MotorProtocol for DCMotor {
-    fn name(&self) -> &str {
-        &self.name
-    }
-
-    fn is_running(&self) -> bool {
-        self.running
-    }
+    fn name(&self) -> &str { &self.name }
+    fn is_running(&self) -> bool { self.running }
 
     fn start(&mut self, speed: f64) {
         debug!(motor = self.name, speed, "Starting motor request");
@@ -287,7 +220,7 @@ impl MotorProtocol for DCMotor {
             Ok(()) => lifecycle_started(&self.name),
             Err(e) => {
                 warn!(motor = self.name, error = %e, "Motor activation failed");
-                self.running = false; // roll back the guard
+                self.running = false;
             }
         }
     }
@@ -303,47 +236,26 @@ impl MotorProtocol for DCMotor {
 }
 
 impl Drop for DCMotor {
-    fn drop(&mut self) {
-        self.cleanup();
-    }
+    fn drop(&mut self) { self.cleanup(); }
 }
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 #[cfg(test)]
-#[allow(clippy::float_cmp)] // normalize_speed tests compare clamped/pass-through values against exact literals (no accumulated FP error)
+#[allow(clippy::float_cmp)]
 mod tests {
     use super::*;
     use crate::config::{BusSchema, MotorSchema, RobotConfigSchema};
     use crate::hardware::FakeGpio;
 
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // test values are bounded constants (0–100); result fits in u16
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     fn pca_duty(percent: f64) -> u16 {
         (percent * 65535.0 / 100.0) as u16
     }
 
-    /// Build a minimal `RobotConfigSchema` with two motors and a `pca` PWM source.
     fn make_schema() -> RobotConfigSchema {
         RobotConfigSchema {
             motors: vec![
-                MotorSchema {
-                    name: "front_left".to_string(),
-                    rpwm: 0,
-                    lpwm: 1,
-                    r_en: 22,
-                    l_en: 23,
-                    reversed: None,
-                },
-                MotorSchema {
-                    name: "front_right".to_string(),
-                    rpwm: 2,
-                    lpwm: 3,
-                    r_en: 8,
-                    l_en: 7,
-                    reversed: None,
-                },
+                MotorSchema { name: "front_left".to_string(), rpwm: 0, lpwm: 1, r_en: 22, l_en: 23, reversed: None },
+                MotorSchema { name: "front_right".to_string(), rpwm: 2, lpwm: 3, r_en: 8, l_en: 7, reversed: None },
             ],
             busses: BusSchema {
                 dc_pwm_frequency: 1000,
@@ -351,8 +263,6 @@ mod tests {
                 servo_pwm_frequency: None,
                 servo_pwm_source: None,
             },
-            // All other fields below are defaults / empty — only needed for the
-            // Config::from_schema constructor which bypasses validation.
             logging: crate::config::LoggingSchema {
                 path: None,
                 default_level: crate::config::LoggingLevel::Info,
@@ -370,54 +280,20 @@ mod tests {
         }
     }
 
-    fn make_config() -> Config {
-        Config::from_schema(make_schema())
-    }
+    fn make_config() -> Config { Config::from_schema(make_schema()) }
+    fn make_hw() -> Arc<HardwareContext> { Arc::new(HardwareContext::new()) }
 
-    fn make_hw() -> Arc<HardwareContext> {
-        Arc::new(HardwareContext::new())
-    }
-
-    /// Extract the `FakeGpio` from the context for assertions.
-    ///
-    /// The inner `Box<dyn Gpio>` is downcast to `&FakeGpio`.  We do this via
-    /// a raw-pointer cast instead of `Any` since `Gpio` is not `Any`-bounded.
-    /// The alternative would be to store `Arc<FakeGpio>` alongside the mutex,
-    /// which would be cleaner but requires restructuring `HardwareContext`.
-    /// For test purposes the raw-pointer approach is acceptable.
-    ///
-    /// The function returns an `Arc<HardwareContext>` whose GPIO was reset so
-    /// tests start with a clean slate.
     fn fresh_hw_with_fake_gpio() -> (Arc<HardwareContext>, Arc<FakeGpio>) {
         let fake = Arc::new(FakeGpio::new());
         let hw = HardwareContext::new();
-        // Replace the gpio inside hw with our tracked fake.
-        // SAFETY: we replace the Mutex content before any other thread could
-        // have obtained the arc, so there is no concurrent access.
-        {
-            let mut g = hw.gpio.lock().unwrap();
-            *g = Box::new({
-                // Clone Arc into a new FakeGpio that we'll return.
-                // Actually we need the same Arc on both sides.  Use a
-                // shared-state approach: FakeGpio already uses inner Mutex.
-                // We return Arc<FakeGpio> as a separate tracker.
-                FakeGpio::new()
-            });
-        }
-        // Since we can't easily share the FakeGpio Arc through the
-        // Box<dyn Gpio> trait object, we instead make the HardwareContext
-        // use the Arc<FakeGpio> directly by leaking it.
-        // Simplest approach: wrap Arc<FakeGpio> as the Box<dyn Gpio>.
         let fake_clone = Arc::clone(&fake);
         {
             let mut g = hw.gpio.lock().unwrap();
-            // We store a Box that delegates to our Arc<FakeGpio>.
             *g = Box::new(ArcFakeGpio(Arc::clone(&fake_clone)));
         }
         (Arc::new(hw), fake)
     }
 
-    /// `Box<dyn Gpio>` shim that delegates all calls to an `Arc<FakeGpio>`.
     struct ArcFakeGpio(Arc<FakeGpio>);
 
     impl crate::hardware::Gpio for ArcFakeGpio {
@@ -425,13 +301,9 @@ mod tests {
         fn setwarnings(&self, value: bool) { self.0.setwarnings(value); }
         fn setup(&self, pin: u32, mode: &str) { self.0.setup(pin, mode); }
         fn output(&self, pin: u32, value: u8) { self.0.output(pin, value); }
-        fn pwm(&self, pin: u32, frequency: f64) -> Box<dyn crate::hardware::Pwm> {
-            self.0.pwm(pin, frequency)
-        }
+        fn pwm(&self, pin: u32, frequency: f64) -> Box<dyn crate::hardware::Pwm> { self.0.pwm(pin, frequency) }
         fn cleanup(&self, pins: &[u32]) { self.0.cleanup(pins); }
     }
-
-    // -----------------------------------------------------------------------
 
     #[test]
     fn test_start_configures_pwm_and_enable_lines() {
@@ -506,10 +378,6 @@ mod tests {
         }
     }
 
-    /// Table-driven test for `normalize_speed` clamping and pass-through.
-    ///
-    /// Consolidates three near-identical tests (above-100, below-−100, valid passthrough)
-    /// that shared the same setup and differed only in (input, expected output).
     #[test]
     fn test_normalize_speed_clamp_and_passthrough() {
         let config = make_config();
@@ -517,9 +385,9 @@ mod tests {
         let motor = DCMotor::new(&config, hw, "front_left").unwrap();
 
         let cases: &[(f64, f64)] = &[
-            (150.0, 100.0),   // above range → clamped to 100
-            (-150.0, -100.0), // below range → clamped to −100
-            (42.0, 42.0),     // in range → passed through unchanged
+            (150.0, 100.0),
+            (-150.0, -100.0),
+            (42.0, 42.0),
         ];
         for &(input, expected) in cases {
             assert_eq!(
@@ -535,8 +403,6 @@ mod tests {
         let config = make_config();
         let hw = make_hw();
         let motor = DCMotor::new(&config, hw, "front_left").unwrap();
-        // In Rust all f64 literals are numeric.  NaN is the closest equivalent
-        // to Python's non-numeric speed ("fast").
         let result = motor.normalize_speed(f64::NAN);
         match result {
             Err(MotorError::Configuration(_)) => {}
