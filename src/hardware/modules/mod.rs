@@ -25,6 +25,8 @@ pub use analog_in::*;
 pub use board::*;
 pub use busio::*;
 pub use camera::{Camera, ColorFrame, DepthFrame, DistortionModel, FakeCamera, Intrinsics, NumpyFrame};
+#[cfg(feature = "simulate")]
+pub use camera::{make_simulate_camera, BagCamera};
 pub use gpio::*;
 #[cfg(all(not(feature = "simulate"), target_os = "linux"))]
 pub use gpio_rpi::{RpiGpio, RpiPwm};

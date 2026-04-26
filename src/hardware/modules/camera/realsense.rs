@@ -164,6 +164,9 @@ impl Camera for RealSenseCamera {
             .wait(Some(Duration::from_millis(5000)))
             .expect("RealSense pipeline timed out or errored waiting for frames");
 
+        // No alignment performed (no rs.align / align.process call); matches
+        // Python tests/vfh-kernel-optimized which removed the rs.align step.
+
         // --- color ---
         let mut color_frames: Vec<RsColorFrame> = composite.frames_of_type::<RsColorFrame>();
         let color_rs = color_frames
