@@ -11,23 +11,20 @@ pub enum InferenceError {
     InvalidShape(String),
     #[error("Model is closed")]
     Closed,
-    /// HailoRT non-success status code (maps to `hailo_status` C enum).
+    /// Maps to `hailo_status` C enum.
     #[cfg(all(not(feature = "simulate"), target_os = "linux"))]
     #[error("HailoRT status {0}")]
     Hailo(i32),
 }
 
-/// Base trait for all inference models.
-///
-/// Mirrors Python's `InferenceModel` abstract base class from `robot/vision/inference/base.py`.
-/// Input tensors are always `u8` (raw pixel data); outputs are `f32` (logits, embeddings, etc.).
+/// Base trait for all inference models; mirrors Python's `InferenceModel` ABC.
 pub trait InferenceModel {
-    /// Run inference on an input tensor of any shape and return raw model outputs.
+    /// Run inference on a `u8` input tensor; returns `f32` model outputs.
     ///
     /// # Errors
     /// Returns [`InferenceError`] if inference fails or the model has been closed.
     fn infer(&mut self, input: &Array<u8, IxDyn>) -> Result<Array<f32, IxDyn>, InferenceError>;
 
-    /// Release model resources.  Subsequent calls to `infer` return `Err(InferenceError::Closed)`.
+    /// Release model resources. Subsequent `infer` calls return `Err(InferenceError::Closed)`.
     fn close(&mut self);
 }

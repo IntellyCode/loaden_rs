@@ -1,14 +1,4 @@
-//! Hailo 8 NPU-backed single-frame inference model.
-//!
-//! Mirrors `robot/vision/inference/hailo.py` and its `HardwareContext` VDevice wrapper
-//! from `robot/hardware/modules/hailo.py`.  Uses the low-level `hailort-sys` FFI crate
-//! which binds directly to the installed `libhailort.so` on the target system.
-//!
-//! # Safety contract
-//!
-//! Every `unsafe` block in this file calls exactly one FFI function and is preceded by
-//! a `// SAFETY:` comment explaining the invariants upheld by the caller.
-
+//! Hailo 8 NPU single-frame inference via `hailort-sys` FFI (bindgen-generated).
 #![cfg(all(not(feature = "simulate"), target_os = "linux"))]
 #![allow(unsafe_code)]
 
@@ -49,15 +39,13 @@ use hailort_sys::{
 };
 
 use crate::hardware::HardwareContext;
-
 use super::base::{InferenceError, InferenceModel};
 
-// Maximum number of vstream infos we expect per HEF (generous upper bound).
 const MAX_VSTREAM_INFOS: usize = 32;
 
-/// Convert a `hailo_status` code to `InferenceError::Hailo` if not success.
+/// Map a non-success `hailo_status` to `InferenceError::Hailo`.
 #[inline]
-fn check(status: hailort_sys::status::hailo_status) -> Result<(), InferenceError> {
+pub(super) fn check(status: hailort_sys::status::hailo_status) -> Result<(), InferenceError> {
     if status == HAILO_SUCCESS {
         Ok(())
     } else {
@@ -66,26 +54,19 @@ fn check(status: hailort_sys::status::hailo_status) -> Result<(), InferenceError
     }
 }
 
-/// Return a `hailo_format_t` with the given type, NHWC order, and no flags.
 fn make_format(type_: hailort_sys::enums::hailo_format_type_t) -> hailo_format_t {
-    hailo_format_t {
-        type_,
-        order: HAILO_FORMAT_ORDER_NHWC,
-        flags: HAILO_FORMAT_FLAGS_NONE,
-    }
+    hailo_format_t { type_, order: HAILO_FORMAT_ORDER_NHWC, flags: HAILO_FORMAT_FLAGS_NONE }
 }
 
-/// True if `order` is one of the host-side NMS user formats whose output buffer
-/// is a packed list of bbox records rather than a 3-D tensor.
+/// True for any NMS host-side format (packed bbox records, not a 3-D tensor).
 #[inline]
-fn is_nms_order(order: hailo_format_order_t) -> bool {
+pub(super) fn is_nms_order(order: hailo_format_order_t) -> bool {
     order == HAILO_FORMAT_ORDER_HAILO_NMS
         || order == HAILO_FORMAT_ORDER_HAILO_NMS_BY_CLASS
         || order == HAILO_FORMAT_ORDER_HAILO_NMS_BY_SCORE
         || order == HAILO_FORMAT_ORDER_HAILO_NMS_WITH_BYTE_MASK
 }
 
-/// Build default `hailo_vstream_params_t` for a stream.
 fn default_vstream_params(format: hailo_format_t, timeout_ms: u32) -> hailo_vstream_params_t {
     hailo_vstream_params_t {
         user_buffer_format: format,
@@ -98,77 +79,46 @@ fn default_vstream_params(format: hailo_format_t, timeout_ms: u32) -> hailo_vstr
 
 /// Single-frame Hailo 8 NPU inference model.
 ///
-/// Mirrors `HailoInferenceModel` from `robot/vision/inference/hailo.py`.
-///
-/// # Lifecycle
-///
-/// 1. `new()` opens the VDevice (with the round-robin scheduler enabled), loads
-///    the HEF, configures the network group, and creates one input + one output
-///    virtual stream. With the scheduler active, HailoRT activates core-ops
-///    implicitly on first vstream use — explicit activate/deactivate is illegal.
-/// 2. `infer()` writes one frame and reads back outputs.
-/// 3. `close()` / `Drop` releases all HailoRT resources in reverse order.
+/// Opens VDevice (round-robin scheduler), loads HEF, configures one input + one output vstream.
+/// Scheduler activates core-ops implicitly on first use — explicit activate/deactivate is illegal.
 pub struct HailoInferenceModel {
-    /// Shared `HardwareContext` — keeps the underlying `RpiVDevice` alive for
-    /// the lifetime of this model.  We do NOT own or release the VDevice
-    /// ourselves; only the shared `HardwareContext` does.
+    /// Keeps the `RpiVDevice` alive; we do not own or release it.
     #[allow(dead_code)]
     pub(super) hw: Arc<HardwareContext>,
     pub(super) hef: hailo_hef,
-    /// Kept alive for the lifetime of the vstreams; under scheduler-driven
-    /// activation, HailoRT manages activate/deactivate internally.
+    /// Kept alive; HailoRT manages activate/deactivate under the round-robin scheduler.
     #[allow(dead_code)]
     pub(super) configured_group: hailo_configured_network_group,
     pub(super) input_vstream: hailo_input_vstream,
     pub(super) output_vstream: hailo_output_vstream,
-    /// Pre-allocated flat input buffer (H × W × C bytes, u8).
     pub(super) input_buffer: Vec<u8>,
-    /// Pre-allocated flat output buffer.  For raw NHWC float32 outputs this is
-    /// `output_elems × sizeof(f32)` bytes; for NMS outputs it is the host frame
-    /// size as reported by `hailo_get_output_vstream_frame_size`.
+    /// Raw output bytes: `output_elems × 4` for NHWC or NMS host-frame size.
     pub(super) output_buffer: Vec<u8>,
-    /// Number of f32 elements in the output (only meaningful for NHWC).
+    /// f32 element count (NHWC only; 0 for NMS).
     pub(super) output_elems: usize,
-    /// Logical output shape, e.g. `[H, W, C]` for NHWC or
-    /// `[num_classes, max_bboxes_per_class, 5]` for NMS_BY_CLASS.
     pub(super) output_shape: Vec<usize>,
-    /// Output format order — controls how the raw bytes from the vstream are
-    /// reshaped back into an `Array<f32, IxDyn>` in `infer()`.
     pub(super) output_order: hailo_format_order_t,
-    /// For NMS_BY_CLASS: number of classes (rows in the per-class index).
     pub(super) nms_num_classes: u32,
-    /// For NMS_BY_CLASS: maximum bboxes per class (the padded row count).
     pub(super) nms_max_bboxes_per_class: u32,
     pub(super) closed: bool,
 }
 
-// SAFETY: The HailoRT runtime synchronizes internally; these opaque pointers
-// are owned by this struct and all access goes through &mut self, which
-// prevents data races. The VStream handles may be safely moved to another
-// thread that then becomes the exclusive owner.
+// SAFETY: HailoRT synchronises internally; all access is via &mut self.
 unsafe impl Send for HailoInferenceModel {}
 
 impl HailoInferenceModel {
-    /// Open a Hailo 8 NPU model from `hef_path` and prepare it for inference.
-    ///
-    /// `timeout_ms` is forwarded to both input and output virtual streams.
+    /// Open a Hailo 8 model and prepare it for single-frame inference.
     ///
     /// # Errors
-    /// Returns `InferenceError::Hailo(code)` for any non-zero `hailo_status`.
-    /// Returns `InferenceError::InvalidShape` if the HEF has no usable vstreams.
+    /// `InferenceError::Hailo(code)` for non-zero `hailo_status`.
+    /// `InferenceError::InvalidShape` if the HEF has no usable vstreams.
     pub fn new(
         hef_path: &Path,
         hw: Arc<HardwareContext>,
         timeout_ms: u32,
     ) -> Result<Self, InferenceError> {
-        // ---------- 1. Acquire the shared VDevice ----------
-        // Mirrors Python's `with hardware_context.hailo_bus() as vdevice:` —
-        // the lock is held for the duration of HEF configuration / vstream
-        // creation, then dropped at the end of `new()`.  The `Arc<HardwareContext>`
-        // keeps the underlying `RpiVDevice` alive for the model's lifetime.
         let (_hailo_guard, vdevice) = hw.hailo_raw();
 
-        // ---------- 2. HEF ----------
         let c_path = CString::new(
             hef_path
                 .to_str()
@@ -176,46 +126,29 @@ impl HailoInferenceModel {
         )
         .map_err(|e| InferenceError::InvalidShape(e.to_string()))?;
 
+        // SAFETY: c_path is a valid NUL-terminated string; out-pointer receives a new HEF handle.
         let hef = unsafe {
-            // SAFETY: `c_path` is a valid NUL-terminated C string; the out-pointer
-            // receives a newly allocated HEF handle.
-            let mut handle = MaybeUninit::<hailo_hef>::uninit();
-            check(hailo_create_hef_file(handle.as_mut_ptr(), c_path.as_ptr()))?;
-            handle.assume_init()
+            let mut h = MaybeUninit::<hailo_hef>::uninit();
+            check(hailo_create_hef_file(h.as_mut_ptr(), c_path.as_ptr()))?;
+            h.assume_init()
         };
 
-        // ---------- 3. Configure vdevice ----------
+        // SAFETY: both handles are live; NOTE: real C signature is (hef, vdevice, params) —
+        // args reversed vs most VDevice APIs; wrong order was the original segfault cause.
         let mut configure_params = unsafe {
-            // SAFETY: both `vdevice` and `hef` are live valid handles; the struct is
-            // fully initialised by this call.
             let mut p = MaybeUninit::uninit();
-            // NOTE: the actual C signature is `(hef, vdevice, params)` — the
-            // first two arguments are reversed compared to most other VDevice
-            // APIs in HailoRT. Mismatching this order was the original cause
-            // of the segfault inside `libhailort.so`'s protobuf parser.
-            check(hailo_init_configure_params_by_vdevice(
-                hef,
-                vdevice,
-                p.as_mut_ptr(),
-            ))?;
+            check(hailo_init_configure_params_by_vdevice(hef, vdevice, p.as_mut_ptr()))?;
             p.assume_init()
         };
 
         const MAX_GROUPS: usize = 8;
-        let mut ng_buf = {
-            // Build an array of MaybeUninit without requiring Copy.
-            let mut arr: [MaybeUninit<hailo_configured_network_group>; MAX_GROUPS] =
-                unsafe { MaybeUninit::uninit().assume_init() };
-            for slot in &mut arr {
-                *slot = MaybeUninit::uninit();
-            }
-            arr
-        };
+        let mut ng_buf: [MaybeUninit<hailo_configured_network_group>; MAX_GROUPS] =
+            // SAFETY: array of MaybeUninit — no initialised data to drop.
+            unsafe { MaybeUninit::uninit().assume_init() };
         let mut ng_count: usize = MAX_GROUPS;
 
+        // SAFETY: configure_params is initialised; ng_buf has capacity ng_count.
         unsafe {
-            // SAFETY: `configure_params` is initialised; `ng_buf` has capacity `ng_count`
-            // and we pass a pointer to its first element.
             check(hailo_configure_vdevice(
                 vdevice,
                 hef,
@@ -224,32 +157,18 @@ impl HailoInferenceModel {
                 &mut ng_count as *mut _,
             ))?;
         }
-
         if ng_count == 0 {
-            return Err(InferenceError::InvalidShape(
-                "HEF contains no network groups".into(),
-            ));
+            return Err(InferenceError::InvalidShape("HEF contains no network groups".into()));
         }
-        // SAFETY: hailo_configure_vdevice filled the first `ng_count` elements.
+        // SAFETY: hailo_configure_vdevice filled the first ng_count elements.
         let configured_group = unsafe { ng_buf[0].assume_init() };
 
-        // ---------- 4. (Scheduler-driven activation) ----------
-        // The vdevice was created with HAILO_SCHEDULING_ALGORITHM_ROUND_ROBIN,
-        // so HailoRT activates the core-op implicitly when vstreams are used.
-        // Explicit `hailo_activate_network_group` returns
-        // HAILO_INVALID_OPERATION in this mode and must NOT be called.
-
-        // ---------- 5. Query vstream shapes from HEF ----------
-        // Allocate the buffer without relying on Copy for hailo_vstream_info_t.
+        // Collect vstream infos (NULL name = default network group).
         let mut vstream_info_buf: Vec<MaybeUninit<hailo_vstream_info_t>> =
-            (0..MAX_VSTREAM_INFOS)
-                .map(|_| MaybeUninit::<hailo_vstream_info_t>::uninit())
-                .collect();
+            (0..MAX_VSTREAM_INFOS).map(|_| MaybeUninit::<hailo_vstream_info_t>::uninit()).collect();
         let mut vstream_count: usize = MAX_VSTREAM_INFOS;
-
+        // SAFETY: hef is live; buffer has capacity vstream_count.
         unsafe {
-            // SAFETY: `hef` is live; buffer has capacity `vstream_count`; NULL name
-            // selects the default network group.
             check(hailo_hef_get_all_vstream_infos(
                 hef,
                 std::ptr::null(),
@@ -258,57 +177,35 @@ impl HailoInferenceModel {
             ))?;
         }
 
-        // Partition into input (H2D) and output (D2H) infos.
         let mut input_infos: Vec<hailo_vstream_info_t> = Vec::new();
         let mut output_infos: Vec<hailo_vstream_info_t> = Vec::new();
         for i in 0..vstream_count {
-            // SAFETY: indices 0..vstream_count were initialised by `hailo_hef_get_vstream_infos`.
-            // `assume_init_read` copies the value out without moving from the Vec slot.
+            // SAFETY: indices 0..vstream_count were initialised above.
             let info = unsafe { vstream_info_buf[i].assume_init_read() };
-            if info.direction == HAILO_H2D_STREAM {
-                input_infos.push(info);
-            } else {
-                output_infos.push(info);
-            }
+            if info.direction == HAILO_H2D_STREAM { input_infos.push(info); } else { output_infos.push(info); }
         }
-
         if input_infos.is_empty() {
-            return Err(InferenceError::InvalidShape(
-                "HEF has no input vstreams".into(),
-            ));
+            return Err(InferenceError::InvalidShape("HEF has no input vstreams".into()));
         }
         if output_infos.is_empty() {
-            return Err(InferenceError::InvalidShape(
-                "HEF has no output vstreams".into(),
-            ));
+            return Err(InferenceError::InvalidShape("HEF has no output vstreams".into()));
         }
 
         let in_info = &input_infos[0];
         let out_info = &output_infos[0];
 
-        // Inputs are always 3-D image tensors (HEFs we ship use NHWC u8 input).
-        // SAFETY: `shape` union field is valid for non-NMS vstreams.
+        // SAFETY: non-NMS input vstreams expose the 3-D shape union member.
         let in_shape = unsafe { in_info.__bindgen_anon_1.shape };
         let input_size =
             (in_shape.height as usize) * (in_shape.width as usize) * (in_shape.features as usize);
 
-        // The output may be a regular 3-D tensor (NHWC) or an NMS bbox stream.
-        // Inspect `out_info.format.order` to choose the correct user format
-        // and ndarray shape.
         let out_order = out_info.format.order;
         let nms = is_nms_order(out_order);
-
         let (output_elems, output_shape, nms_num_classes, nms_max_bboxes_per_class);
         if nms {
-            // SAFETY: when `format.order` is one of the NMS orders, the union
-            // member that is live is `nms_shape`, not `shape`.
+            // SAFETY: NMS format → nms_shape union member is live.
             let nms_shape = unsafe { out_info.__bindgen_anon_1.nms_shape };
-            output_elems = 0; // not used on the NMS path
-            // Downstream `parse_yolo_output` expects `(num_classes, max_det, 5)`
-            // with columns `[y1, x1, y2, x2, score]`.  That maps directly onto
-            // NMS_BY_CLASS, so emit that shape regardless of which NMS variant
-            // we got — the parser treats unused/empty rows as score-0
-            // detections, which `FindClass` filters out via `min_conf`.
+            output_elems = 0;
             output_shape = vec![
                 nms_shape.number_of_classes as usize,
                 nms_shape.max_bboxes_per_class as usize,
@@ -317,173 +214,97 @@ impl HailoInferenceModel {
             nms_num_classes = nms_shape.number_of_classes;
             nms_max_bboxes_per_class = nms_shape.max_bboxes_per_class;
         } else {
-            // SAFETY: non-NMS vstreams expose the 3-D shape variant.
-            let out_shape_3d = unsafe { out_info.__bindgen_anon_1.shape };
-            output_elems = (out_shape_3d.height as usize)
-                * (out_shape_3d.width as usize)
-                * (out_shape_3d.features as usize);
-            output_shape = vec![
-                out_shape_3d.height as usize,
-                out_shape_3d.width as usize,
-                out_shape_3d.features as usize,
-            ];
+            // SAFETY: non-NMS → 3-D shape union member is live.
+            let s = unsafe { out_info.__bindgen_anon_1.shape };
+            output_elems = (s.height as usize) * (s.width as usize) * (s.features as usize);
+            output_shape = vec![s.height as usize, s.width as usize, s.features as usize];
             nms_num_classes = 0;
             nms_max_bboxes_per_class = 0;
         }
 
-        // ---------- 6. Create input vstream (u8, NHWC) ----------
         let in_params = build_input_vstream_params(in_info, timeout_ms);
+        // SAFETY: configured_group is live; in_params is a valid 1-element C array.
         let input_vstream = unsafe {
-            // SAFETY: `configured_group` is live; `in_params` is a valid 1-element
-            // C array; the out-pointer receives the created stream handle.
-            let mut handle = MaybeUninit::<hailo_input_vstream>::uninit();
+            let mut h = MaybeUninit::<hailo_input_vstream>::uninit();
             check(hailo_create_input_vstreams(
-                configured_group,
-                &in_params as *const _,
-                1,
-                handle.as_mut_ptr(),
+                configured_group, &in_params as *const _, 1, h.as_mut_ptr(),
             ))?;
-            handle.assume_init()
+            h.assume_init()
         };
 
-        // ---------- 7. Create output vstream ----------
-        // For NMS-enabled HEFs we must request the native NMS user format
-        // (HailoRT explicitly rejects NHWC for NMS streams).  Pass the format
-        // straight through from the vstream info; the float32 type that ships
-        // in NMS infos already matches our `hailo_bbox_float32_t` decoder.
         let out_params = build_output_vstream_params(out_info, timeout_ms);
+        // SAFETY: configured_group is live; out_params is a valid 1-element C array.
         let output_vstream = unsafe {
-            // SAFETY: `configured_group` is live; `out_params` is a valid 1-element
-            // C array; the out-pointer receives the created stream handle.
-            let mut handle = MaybeUninit::<hailo_output_vstream>::uninit();
+            let mut h = MaybeUninit::<hailo_output_vstream>::uninit();
             check(hailo_create_output_vstreams(
-                configured_group,
-                &out_params as *const _,
-                1,
-                handle.as_mut_ptr(),
+                configured_group, &out_params as *const _, 1, h.as_mut_ptr(),
             ))?;
-            handle.assume_init()
+            h.assume_init()
         };
 
-        // Output buffer size: for NMS streams the host frame size is dynamic
-        // (count prefix + N × bbox record per class) so we ask HailoRT.  For
-        // raw NHWC float32 we already know it from the 3-D shape.
         let output_buffer_bytes = if nms {
             let mut sz: usize = 0;
-            unsafe {
-                // SAFETY: `output_vstream` is a valid live handle returned just
-                // above; out-pointer is to a stack-allocated `usize`.
-                check(hailo_get_output_vstream_frame_size(
-                    output_vstream,
-                    &mut sz as *mut usize,
-                ))?;
-            }
+            // SAFETY: output_vstream is a valid live handle; out-pointer is a stack usize.
+            unsafe { check(hailo_get_output_vstream_frame_size(output_vstream, &mut sz as *mut usize))?; }
             sz
         } else {
             output_elems * std::mem::size_of::<f32>()
         };
 
-        // Drop the hailo lock guard explicitly here — Python releases the
-        // bus lock as soon as `create_infer_model` returns, before the
-        // HailoInferenceModel constructor finishes.
         drop(_hailo_guard);
 
         Ok(Self {
-            hw,
-            hef,
-            configured_group,
-            input_vstream,
-            output_vstream,
+            hw, hef, configured_group, input_vstream, output_vstream,
             input_buffer: vec![0u8; input_size],
             output_buffer: vec![0u8; output_buffer_bytes],
-            output_elems,
-            output_shape,
-            output_order: out_order,
-            nms_num_classes,
-            nms_max_bboxes_per_class,
-            closed: false,
+            output_elems, output_shape, output_order: out_order,
+            nms_num_classes, nms_max_bboxes_per_class, closed: false,
         })
     }
 }
 
-/// Build a `hailo_input_vstream_params_by_name_t` for the given vstream info.
 fn build_input_vstream_params(
     info: &hailo_vstream_info_t,
     timeout_ms: u32,
 ) -> hailo_input_vstream_params_by_name_t {
-    let fmt = make_format(HAILO_FORMAT_TYPE_UINT8);
-    let params = default_vstream_params(fmt, timeout_ms);
-    let mut result = hailo_input_vstream_params_by_name_t {
-        name: [0u8; 128],
-        params,
-    };
-    // Copy the stream name from vstream_info into the params struct.
-    for (dst, &src) in result.name.iter_mut().zip(info.name.iter()) {
-        *dst = src;
-    }
+    let params = default_vstream_params(make_format(HAILO_FORMAT_TYPE_UINT8), timeout_ms);
+    let mut result = hailo_input_vstream_params_by_name_t { name: [0u8; 128], params };
+    for (dst, &src) in result.name.iter_mut().zip(info.name.iter()) { *dst = src; }
     result
 }
 
-/// Build a `hailo_output_vstream_params_by_name_t` for the given vstream info.
-///
-/// The user format mirrors `info.format` so NMS-enabled HEFs (whose order is
-/// `HAILO_FORMAT_ORDER_HAILO_NMS_BY_*`) get the format they require — HailoRT
-/// rejects NHWC for those streams.  For non-NMS outputs we still want float32
-/// dequantized data, so we override the type on the NHWC path.
+/// NMS-enabled HEFs get their native format passed through (HailoRT rejects NHWC for NMS streams).
+/// Non-NMS outputs use NHWC float32.
 fn build_output_vstream_params(
     info: &hailo_vstream_info_t,
     timeout_ms: u32,
 ) -> hailo_output_vstream_params_by_name_t {
     let fmt = if is_nms_order(info.format.order) {
-        // Pass the native NMS format straight through.  HailoRT will emit
-        // packed `hailo_bbox_float32_t` records on the host side.
-        hailo_format_t {
-            type_: info.format.type_,
-            order: info.format.order,
-            flags: HAILO_FORMAT_FLAGS_NONE,
-        }
+        hailo_format_t { type_: info.format.type_, order: info.format.order, flags: HAILO_FORMAT_FLAGS_NONE }
     } else {
-        // Regular 3-D tensor: keep the historical NHWC float32 user format.
         make_format(HAILO_FORMAT_TYPE_FLOAT32)
     };
     let params = default_vstream_params(fmt, timeout_ms);
-    let mut result = hailo_output_vstream_params_by_name_t {
-        name: [0u8; 128],
-        params,
-    };
-    for (dst, &src) in result.name.iter_mut().zip(info.name.iter()) {
-        *dst = src;
-    }
+    let mut result = hailo_output_vstream_params_by_name_t { name: [0u8; 128], params };
+    for (dst, &src) in result.name.iter_mut().zip(info.name.iter()) { *dst = src; }
     result
 }
 
 impl InferenceModel for HailoInferenceModel {
-    /// Run single-frame inference.
-    ///
-    /// `input` must have the same flat byte count as the model's input shape.
-    ///
-    /// # Errors
-    /// Returns `InferenceError::Closed` if the model has been closed.
-    /// Returns `InferenceError::Hailo(code)` on HailoRT failure.
+    /// Run single-frame inference; `input` flat byte count must match the model's input shape.
     fn infer(&mut self, input: &Array<u8, IxDyn>) -> Result<Array<f32, IxDyn>, InferenceError> {
-        if self.closed {
-            return Err(InferenceError::Closed);
-        }
+        if self.closed { return Err(InferenceError::Closed); }
 
-        // Copy input into pre-allocated flat buffer.
         let flat: Vec<u8> = input.iter().copied().collect();
         if flat.len() != self.input_buffer.len() {
             return Err(InferenceError::InvalidShape(format!(
-                "expected {} bytes, got {}",
-                self.input_buffer.len(),
-                flat.len()
+                "expected {} bytes, got {}", self.input_buffer.len(), flat.len()
             )));
         }
         self.input_buffer.copy_from_slice(&flat);
 
+        // SAFETY: input_vstream is live; input_buffer sized to model input at construction.
         unsafe {
-            // SAFETY: `input_vstream` is live; `input_buffer` has the correct byte
-            // count for the model's input shape as determined at construction time.
             check(hailo_vstream_write_raw_buffer(
                 self.input_vstream,
                 self.input_buffer.as_ptr().cast(),
@@ -491,10 +312,8 @@ impl InferenceModel for HailoInferenceModel {
             ))?;
         }
 
+        // SAFETY: output_vstream is live; output_buffer sized to host frame at construction.
         unsafe {
-            // SAFETY: `output_vstream` is live; `output_buffer` was sized to
-            // the host frame size at construction time (either NHWC bytes or
-            // the NMS frame size returned by HailoRT).
             check(hailo_vstream_read_raw_buffer(
                 self.output_vstream,
                 self.output_buffer.as_mut_ptr().cast(),
@@ -503,17 +322,6 @@ impl InferenceModel for HailoInferenceModel {
         }
 
         if is_nms_order(self.output_order) {
-            // Parse a packed NMS_BY_CLASS frame into a (num_classes, max_det, 5)
-            // ndarray with rows `[y_min, x_min, y_max, x_max, score]`.
-            //
-            // Wire layout (host side, packed, little-endian):
-            //   for each class:
-            //     float32 bbox_count
-            //     hailo_bbox_float32_t[bbox_count]   // 5 × f32 = 20 bytes
-            //
-            // Empty rows past `bbox_count` stay zero-filled, so their score is
-            // 0.0 and the downstream `FindClass` filter drops them via
-            // `min_conf`.
             return parse_nms_by_class(
                 &self.output_buffer,
                 self.nms_num_classes as usize,
@@ -521,51 +329,35 @@ impl InferenceModel for HailoInferenceModel {
             );
         }
 
-        // Reinterpret output bytes as f32 (little-endian from HailoRT).
-        let f32_data: Vec<f32> = self
-            .output_buffer
+        let f32_data: Vec<f32> = self.output_buffer
             .chunks_exact(std::mem::size_of::<f32>())
             .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
             .collect();
-
         Array::from_shape_vec(IxDyn(&self.output_shape), f32_data)
             .map_err(|e| InferenceError::InvalidShape(e.to_string()))
     }
 
     fn close(&mut self) {
-        if self.closed {
-            return;
-        }
+        if self.closed { return; }
         self.closed = true;
-
+        // SAFETY: all handles are live; released in reverse creation order.
+        // VDevice is owned by HardwareContext — do NOT release it here.
         unsafe {
-            // SAFETY: all handles are live and in valid state; released in reverse
-            // creation order to satisfy HailoRT ownership invariants.
-            // HailoRT 4.23 uses plural release functions that take a pointer + count.
             hailo_release_output_vstreams(&self.output_vstream as *const _, 1);
             hailo_release_input_vstreams(&self.input_vstream as *const _, 1);
-            // The VDevice itself is owned by the shared `HardwareContext` —
-            // do NOT release it here.  The configured network group is released
-            // implicitly when its parent VDevice is released (on shutdown).
             hailo_release_hef(self.hef);
         }
     }
 }
 
 impl Drop for HailoInferenceModel {
-    fn drop(&mut self) {
-        self.close();
-    }
+    fn drop(&mut self) { self.close(); }
 }
 
-/// Decode a packed `HAILO_FORMAT_ORDER_HAILO_NMS_BY_CLASS` host frame into a
-/// `(num_classes, max_bboxes_per_class, 5)` ndarray.
+/// Decode a packed `HAILO_FORMAT_ORDER_HAILO_NMS_BY_CLASS` frame into `(num_classes, max_bboxes_per_class, 5)`.
 ///
-/// Each row is `[y_min, x_min, y_max, x_max, score]`, matching the column
-/// order Python emits and `parse_yolo_output` expects.
-///
-/// Rows past `bbox_count` for a class are filled with zeros; their score is
-/// then below any sane `min_conf` so `FindClass` discards them downstream.
+/// Wire layout per class: `float32 bbox_count` then `bbox_count × hailo_bbox_float32_t`
+/// (fields: y_min, x_min, y_max, x_max, score). Unused rows stay zero-filled.
 fn parse_nms_by_class(
     buffer: &[u8],
     num_classes: usize,
@@ -578,20 +370,15 @@ fn parse_nms_by_class(
     let mut cursor = 0usize;
 
     for class_idx in 0..num_classes {
-        // Read `float32 bbox_count` for this class.
         if cursor + 4 > buffer.len() {
             return Err(InferenceError::InvalidShape(format!(
                 "NMS buffer underrun reading bbox_count for class {class_idx}"
             )));
         }
-        let count_f = f32::from_le_bytes([
-            buffer[cursor],
-            buffer[cursor + 1],
-            buffer[cursor + 2],
-            buffer[cursor + 3],
-        ]);
+        let count = f32::from_le_bytes([
+            buffer[cursor], buffer[cursor + 1], buffer[cursor + 2], buffer[cursor + 3],
+        ]) as usize;
         cursor += 4;
-        let count = count_f as usize;
         if count > max_bboxes_per_class {
             return Err(InferenceError::InvalidShape(format!(
                 "NMS class {class_idx}: bbox_count {count} > max {max_bboxes_per_class}"
@@ -602,49 +389,32 @@ fn parse_nms_by_class(
                 "NMS buffer underrun reading {count} bboxes for class {class_idx}"
             )));
         }
-
         let class_row_base = class_idx * max_bboxes_per_class * 5;
         for j in 0..count {
             let off = cursor + j * bbox_size;
-            // hailo_bbox_float32_t is repr(C, packed) with field order
-            // y_min, x_min, y_max, x_max, score — copy verbatim.
             for k in 0..5 {
-                let f = f32::from_le_bytes([
-                    buffer[off + k * 4],
-                    buffer[off + k * 4 + 1],
-                    buffer[off + k * 4 + 2],
-                    buffer[off + k * 4 + 3],
+                out[class_row_base + j * 5 + k] = f32::from_le_bytes([
+                    buffer[off + k * 4], buffer[off + k * 4 + 1],
+                    buffer[off + k * 4 + 2], buffer[off + k * 4 + 3],
                 ]);
-                out[class_row_base + j * 5 + k] = f;
             }
         }
         cursor += count * bbox_size;
     }
 
-    Array::from_shape_vec(
-        IxDyn(&[num_classes, max_bboxes_per_class, 5]),
-        out,
-    )
-    .map_err(|e| InferenceError::InvalidShape(e.to_string()))
+    Array::from_shape_vec(IxDyn(&[num_classes, max_bboxes_per_class, 5]), out)
+        .map_err(|e| InferenceError::InvalidShape(e.to_string()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Closing a model twice must not double-free or panic (guard logic test).
     #[test]
     fn double_close_guard_is_idempotent() {
-        struct Guard {
-            closed: bool,
-        }
+        struct Guard { closed: bool }
         impl Guard {
-            fn close(&mut self) {
-                if self.closed {
-                    return;
-                }
-                self.closed = true;
-            }
+            fn close(&mut self) { if self.closed { return; } self.closed = true; }
         }
         let mut g = Guard { closed: false };
         g.close();
@@ -652,39 +422,29 @@ mod tests {
         assert!(g.closed);
     }
 
-    /// `InferenceError::Hailo` must display the status code.
     #[test]
     fn hailo_error_display() {
         let err = InferenceError::Hailo(42);
         assert_eq!(err.to_string(), "HailoRT status 42");
     }
 
-    /// Parse a hand-crafted NMS_BY_CLASS frame: 2 classes, max 3 bboxes each.
-    /// Class 0 has 1 bbox, class 1 has 2 bboxes.  The result must be padded
-    /// to (2, 3, 5) with zeros in unused rows.
+    /// Parse hand-crafted NMS_BY_CLASS frame: 2 classes, max 3 bboxes each.
+    /// Class 0: 1 bbox. Class 1: 2 bboxes. Result padded to (2,3,5) with zeros.
     #[test]
     fn parse_nms_by_class_basic() {
         let mut buf: Vec<u8> = Vec::new();
-        // Class 0: 1 bbox.
         buf.extend_from_slice(&1.0f32.to_le_bytes());
-        for v in [0.1f32, 0.2, 0.3, 0.4, 0.9] {
-            buf.extend_from_slice(&v.to_le_bytes());
-        }
-        // Class 1: 2 bboxes.
+        for v in [0.1f32, 0.2, 0.3, 0.4, 0.9] { buf.extend_from_slice(&v.to_le_bytes()); }
         buf.extend_from_slice(&2.0f32.to_le_bytes());
-        for v in [0.5f32, 0.6, 0.7, 0.8, 0.7] {
-            buf.extend_from_slice(&v.to_le_bytes());
-        }
-        for v in [0.11f32, 0.22, 0.33, 0.44, 0.55] {
-            buf.extend_from_slice(&v.to_le_bytes());
-        }
+        for v in [0.5f32, 0.6, 0.7, 0.8, 0.7] { buf.extend_from_slice(&v.to_le_bytes()); }
+        for v in [0.11f32, 0.22, 0.33, 0.44, 0.55] { buf.extend_from_slice(&v.to_le_bytes()); }
 
         let arr = parse_nms_by_class(&buf, 2, 3).expect("parse ok");
         assert_eq!(arr.shape(), &[2, 3, 5]);
         assert!((arr[[0, 0, 4]] - 0.9).abs() < 1e-6);
-        assert_eq!(arr[[0, 1, 4]], 0.0); // padded
+        assert_eq!(arr[[0, 1, 4]], 0.0);
         assert!((arr[[1, 0, 0]] - 0.5).abs() < 1e-6);
         assert!((arr[[1, 1, 4]] - 0.55).abs() < 1e-6);
-        assert_eq!(arr[[1, 2, 4]], 0.0); // padded
+        assert_eq!(arr[[1, 2, 4]], 0.0);
     }
 }
