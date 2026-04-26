@@ -43,6 +43,8 @@ pub struct AutonomousPlanner {
     base_op_id: String,
     human_depth: EmaScalar,
     guide_point_x: EmaScalar,
+    /// EMA for z_guide — used as the denominator in `atan2(xg, zg)`.
+    guide_point_z: EmaScalar,
 }
 
 impl AutonomousPlanner {
@@ -67,6 +69,8 @@ impl AutonomousPlanner {
             .expect("AutonomousPlanner: guide_point_smoothing must be in (0,1]");
         let guide_point_x = EmaScalar::new(alpha, 0.0)
             .expect("AutonomousPlanner: guide_point_smoothing must be in (0,1]");
+        let guide_point_z = EmaScalar::new(alpha, 0.0)
+            .expect("AutonomousPlanner: guide_point_smoothing must be in (0,1]");
 
         Self {
             params,
@@ -74,6 +78,7 @@ impl AutonomousPlanner {
             base_op_id,
             human_depth,
             guide_point_x,
+            guide_point_z,
         }
     }
 
@@ -109,20 +114,26 @@ impl AutonomousPlanner {
 
         let xg = snapshot.x_guide;
         let zh = snapshot.z_human;
+        let zg = snapshot.z_guide;
 
         // Update EMAs.
         self.guide_point_x.update(xg);
         self.human_depth.update(zh);
+        self.guide_point_z.update(zg);
 
         let xg_smoothed = self.guide_point_x.value;
         let zh_smoothed = self.human_depth.value;
+        let zg_smoothed = self.guide_point_z.value;
 
         // Guard: zero depth means the EMA has not diverged from 0 yet.
-        if zh_smoothed == 0.0 {
+        // Also guard z_guide: atan2(xg, 0) is undefined for navigation.
+        if zh_smoothed == 0.0 || zg_smoothed == 0.0 {
             return vec![];
         }
 
-        let heading_angle = xg_smoothed.atan2(zh_smoothed);
+        // heading_angle uses guide-point z (not human z) as the denominator.
+        // Mirrors Python new branch: `atan2(xg, zg)`.
+        let heading_angle = xg_smoothed.atan2(zg_smoothed);
         let (speed, angular) = self.motion_controller.control(zh_smoothed, heading_angle);
 
         debug!(speed = speed, angular = angular, "AutonomousPlanner: control output");
@@ -181,21 +192,34 @@ mod tests {
         assert_eq!(instrs[0].name(), "Stop");
     }
 
-    /// Mirrors intent: snapshot with `z_human=0.0` → empty Intent (no instructions).
+    /// Mirrors intent: snapshot with `z_human=0.0` or `z_guide=0.0` → empty Intent (no instructions).
     #[test]
     fn test_zero_depth_emits_no_instructions() {
         let mut planner = make_planner();
+        // z_human=0 → guard fires
         let snapshot = HumanGuideWorldPoints {
             x_human: 0.0,
             y_human: 0.0,
             z_human: 0.0,
             x_guide: 0.0,
             y_guide: 0.0,
-            z_guide: 0.0,
+            z_guide: 1.0,
         };
         let intent = planner.step(Some(&snapshot));
-        // With z_human=0.0, EMA stays at 0.0, so no instructions are emitted.
-        assert!(intent.is_empty(), "expected empty intent for zero depth");
+        assert!(intent.is_empty(), "expected empty intent for zero z_human");
+
+        // z_guide=0 → guard fires
+        let mut planner2 = make_planner();
+        let snapshot2 = HumanGuideWorldPoints {
+            x_human: 0.0,
+            y_human: 0.0,
+            z_human: 1.0,
+            x_guide: 0.0,
+            y_guide: 0.0,
+            z_guide: 0.0,
+        };
+        let intent2 = planner2.step(Some(&snapshot2));
+        assert!(intent2.is_empty(), "expected empty intent for zero z_guide");
     }
 
     /// Snapshot with non-zero z → `SetSpeeds` is emitted with correct fl/fr pattern.
