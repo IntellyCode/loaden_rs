@@ -84,7 +84,9 @@ impl MotionController {
 
     /// Compute the raw target speed for a given distance.
     ///
-    /// Mirrors `MotionController._target_speed`.
+    /// Mirrors `MotionController._target_speed` (Python new branch).
+    /// Interpolates from `min_speed` at `min_distance` to `max_speed` at
+    /// `max_distance`, clamped at both ends.
     fn target_speed(&self, distance_meters: f64) -> f64 {
         if distance_meters <= self.params.min_distance {
             return 0.0;
@@ -94,7 +96,7 @@ impl MotionController {
         }
         let ratio = (distance_meters - self.params.min_distance)
             / (self.params.max_distance - self.params.min_distance);
-        ratio * self.params.max_speed
+        self.params.min_speed + ratio * (self.params.max_speed - self.params.min_speed)
     }
 
     /// Compute the dynamic deadband for a given distance.
@@ -125,16 +127,11 @@ impl MotionController {
 
     /// Return the forward speed command for the given distance.
     ///
-    /// Returns `0.0` if the computed speed is below `min_speed`.
-    /// Mirrors `MotionController.speed`.
+    /// Returns the raw `_target_speed` value — no `min_speed` threshold filter.
+    /// Mirrors `MotionController.speed` (Python new branch).
     #[must_use]
     pub fn speed(&self, distance_meters: f64) -> f64 {
-        let speed = self.target_speed(distance_meters);
-        if speed >= self.params.min_speed {
-            speed
-        } else {
-            0.0
-        }
+        self.target_speed(distance_meters)
     }
 
     /// Return the angular velocity command for the given heading error and distance.
@@ -216,12 +213,11 @@ mod tests {
     // -----------------------------------------------------------------------
     // test_speed_interpolates_linearly_in_range
     // Python new branch: min_speed=20, so speed(1.65) ≈ 60.0 (interpolates min→max).
-    // TODO(task#18): update expected value once MotionController._target_speed
-    //   formula is ported to `min_speed + ratio * (max_speed - min_speed)`.
+    // ratio = (1.65 - 0.3) / (3.0 - 0.3) = 1.35 / 2.7 = 0.5
+    // speed = 20 + 0.5 * (100 - 20) = 20 + 40 = 60
     // -----------------------------------------------------------------------
 
     #[test]
-    #[ignore = "TODO(task#18): speed formula not yet ported; expected 60.0 (Python new branch) but formula still gives 50.0"]
     fn test_speed_interpolates_linearly_in_range() {
         let controller = make_controller();
         let speed = controller.speed(1.65);
@@ -244,11 +240,14 @@ mod tests {
 
     // -----------------------------------------------------------------------
     // test_angular_vel_scales_and_clamps
-    // TODO(task#18): expected values need re-verification after full port.
+    // distance=3.0 → deadband clamped to angle_deadband_max (0.05).
+    // angle=0.2: 0.2 * 25.0 = 5.0, within max_angular_vel=10.0 → 5.0
+    // angle=-0.2: -0.2 * 25.0 = -5.0 → -5.0
+    // angle=1.0: 1.0 * 25.0 = 25.0 → clamped to 10.0
+    // angle=-1.0: -1.0 * 25.0 = -25.0 → clamped to -10.0
     // -----------------------------------------------------------------------
 
     #[test]
-    #[ignore = "TODO(task#18): angular_vel expected values need re-verification after dynamic deadband port"]
     fn test_angular_vel_scales_and_clamps() {
         let controller = make_controller();
         let pos = controller.angular_vel(0.2, 3.0);
@@ -264,12 +263,13 @@ mod tests {
 
     // -----------------------------------------------------------------------
     // test_speed_applies_min_speed_threshold
-    // TODO(task#18): min_speed threshold logic changed in Python new branch
-    //   (no longer filters; interpolates from min_speed instead).
+    // Python new branch: no threshold filter — speed interpolates from
+    // min_speed=20 starting at min_distance. A distance just above min_distance
+    // returns a small positive value (close to min_speed, not 0).
+    // The OLD snap-to-zero filter is gone; instead, the ramp starts at min_speed.
     // -----------------------------------------------------------------------
 
     #[test]
-    #[ignore = "TODO(task#18): min_speed threshold filtering removed in Python new branch; test logic needs rework"]
     fn test_speed_applies_min_speed_threshold() {
         let controller = MotionController::new(MotionControllerSchema {
             rotation_multiplier: 25.0,
@@ -282,43 +282,55 @@ mod tests {
             angle_deadband_min: 0.01,
             angle_deadband_max_distance: 1.5,
         });
-        assert_eq!(controller.speed(0.31), 0.0);
-        assert!(controller.speed(0.33) > 0.0);
+        // At exactly min_distance: returns 0 (boundary)
+        assert_eq!(controller.speed(0.3), 0.0);
+        // Just above min_distance: returns a positive value near min_speed (no snap-to-zero)
+        let s = controller.speed(0.31);
+        assert!(s > 0.0, "expected positive speed just above min_distance, got {s}");
+        // The value should be close to min_speed (start of interpolation range)
+        assert!(s < 21.0, "expected speed close to min_speed=20, got {s}");
     }
 
     // -----------------------------------------------------------------------
-    // test_angular_vel_applies_min_angular_velocity_threshold
-    // Python new branch removed min_angular_vel filtering; this test
-    // validated the old behavior.
-    // TODO(task#18): replace with dynamic-deadband test once port is complete.
+    // test_angular_vel_dynamic_deadband
+    // Replaces old min_angular_vel threshold test.
+    // Python new branch: deadband is distance-interpolated.
+    //   At min_distance (0.3): deadband = angle_deadband_min (0.01)
+    //   At angle_deadband_max_distance (1.5): deadband = angle_deadband_max (0.05)
+    //   At intermediate distance: interpolated.
     // -----------------------------------------------------------------------
 
     #[test]
-    #[ignore = "TODO(task#18): min_angular_vel removed in Python new branch; test replaced by dynamic deadband logic"]
-    fn test_angular_vel_applies_min_angular_velocity_threshold() {
-        let controller = MotionController::new(MotionControllerSchema {
-            rotation_multiplier: 25.0,
-            max_speed: 100.0,
-            min_speed: 20.0,
-            min_distance: 0.3,
-            max_distance: 3.0,
-            max_angular_vel: 10.0,
-            angle_deadband_max: 0.05,
-            angle_deadband_min: 0.01,
-            angle_deadband_max_distance: 1.5,
-        });
-        // Old test: assert_eq!(controller.angular_vel(0.03), 0.0) with min_angular_vel=1.0
-        // New behavior: angular_vel takes distance argument; min_angular_vel threshold gone.
-        let _ = controller.angular_vel(0.03, 0.5);
+    fn test_angular_vel_dynamic_deadband() {
+        let controller = make_controller();
+
+        // At distance = min_distance (0.3): deadband = angle_deadband_min = 0.01
+        // angle=0.005 < 0.01 → 0.0
+        assert_eq!(controller.angular_vel(0.005, 0.3), 0.0);
+        // angle=0.02 > 0.01 → non-zero
+        assert!(controller.angular_vel(0.02, 0.3) != 0.0);
+
+        // At distance = angle_deadband_max_distance (1.5): deadband = angle_deadband_max = 0.05
+        // angle=0.04 < 0.05 → 0.0
+        assert_eq!(controller.angular_vel(0.04, 1.5), 0.0);
+        // angle=0.06 > 0.05 → non-zero
+        assert!(controller.angular_vel(0.06, 1.5) != 0.0);
+
+        // At distance > angle_deadband_max_distance: clamped to max deadband (0.05)
+        assert_eq!(controller.angular_vel(0.04, 3.0), 0.0);
+        assert!(controller.angular_vel(0.06, 3.0) != 0.0);
     }
 
     // -----------------------------------------------------------------------
     // test_control_returns_speed_and_angular_velocity_together
-    // TODO(task#18): expected values need re-verification after full port.
+    // Python test: controller.control(1.65, 0.2) → speed≈60.0, angular_vel≈5.0
+    // speed(1.65): ratio=0.5, 20 + 0.5*80 = 60.0
+    // angular_vel(0.2, 1.65): deadband at 1.65 < angle_deadband_max_distance(1.5)?
+    //   Actually 1.65 > 1.5, so deadband = angle_deadband_max = 0.05
+    //   0.2 > 0.05 → 0.2 * 25.0 = 5.0
     // -----------------------------------------------------------------------
 
     #[test]
-    #[ignore = "TODO(task#18): speed formula (min_speed interpolation) not yet ported; expected values will differ"]
     fn test_control_returns_speed_and_angular_velocity_together() {
         let controller = make_controller();
         let (speed, angular_vel) = controller.control(1.65, 0.2);

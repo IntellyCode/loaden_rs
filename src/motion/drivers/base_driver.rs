@@ -38,6 +38,13 @@ use crate::motion::motor::{DCMotor, MotorError, MotorProtocol};
 /// Matches `BaseDriver.SPEED_STEP = 3` in Python.
 pub const SPEED_STEP: f64 = 3.0;
 
+/// Minimum speed threshold for the stiction-jump logic.
+///
+/// Matches `BaseDriver.MIN_SPEED_THRESHOLD = 20` in Python new branch.
+/// Motors below this speed are in the mechanical dead zone and stall;
+/// `update_speed` jumps directly to this threshold instead of creeping through it.
+pub const MIN_SPEED_THRESHOLD: f64 = 20.0;
+
 /// Canonical wheel order.
 ///
 /// Matches `BaseDriver.WHEEL_ORDER` in Python.
@@ -250,8 +257,15 @@ impl BaseDriver {
     /// Incrementally step `current_speed` towards `target_speed` by at most
     /// `SPEED_STEP`.
     ///
-    /// Mirrors `BaseDriver._update_speed`.  If `|delta| < SPEED_STEP` AND
-    /// `|target_speed| < SPEED_STEP`, returns `0.0` (snap-to-zero dead zone).
+    /// Mirrors `BaseDriver._update_speed` (Python new branch).  If
+    /// `|delta| < SPEED_STEP` AND `|target_speed| < SPEED_STEP`, returns `0.0`
+    /// (snap-to-zero dead zone).
+    ///
+    /// After the step, applies the stiction-jump block: if the stepped speed is
+    /// below `MIN_SPEED_THRESHOLD` but the target is at or above it, the speed
+    /// jumps directly to `sign * MIN_SPEED_THRESHOLD` so that the motor
+    /// accelerates past the mechanical dead zone in one call rather than creeping
+    /// through it.
     fn update_speed(&self, motor_name: &str, target_speed: f64) -> f64 {
         let current = *self
             .current_speeds
@@ -265,7 +279,20 @@ impl BaseDriver {
         }
 
         let sign = if delta > 0.0 { 1.0 } else { -1.0 };
-        current + sign * SPEED_STEP
+        let mut speed = current + sign * SPEED_STEP;
+
+        // Stiction-jump block — mirrors Python new branch `_update_speed` lines 48-52.
+        // If the stepped speed is still in the mechanical dead zone...
+        if speed.abs() < MIN_SPEED_THRESHOLD {
+            if target_speed.abs() < MIN_SPEED_THRESHOLD {
+                // Target is also in the dead zone — snap to zero.
+                return 0.0;
+            }
+            // Target is above the threshold — jump to the threshold directly.
+            speed = sign * MIN_SPEED_THRESHOLD;
+        }
+
+        speed
     }
 
     /// Clamp `new_speed` so it does not overshoot `target`.
@@ -483,5 +510,50 @@ mod tests {
                 "motor {name} should be at 0"
             );
         }
+    }
+
+    // -----------------------------------------------------------------------
+    // test_stiction_jump: target=25 from 0 → first call returns 20 (jump to
+    // MIN_SPEED_THRESHOLD), then ramps from 20 toward 25 in SPEED_STEP increments.
+    //
+    // Mirrors Python new branch `_update_speed` stiction-jump block.
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn test_stiction_jump_from_zero_to_target_above_threshold() {
+        let driver = BaseDriver::new_bare_for_test();
+
+        // First step: current=0, target=25 → step = 0+3 = 3, but 3 < 20 so jump to 20.
+        let first = driver.update_speed("fl_motor", 25.0);
+        assert_eq!(
+            first, MIN_SPEED_THRESHOLD,
+            "first call should jump to MIN_SPEED_THRESHOLD=20, got {first}"
+        );
+
+        // Simulate applying the speed and then stepping again.
+        // Create a driver with fl_motor at 20, target=25.
+        let mut driver2 = BaseDriver::new_bare_for_test();
+        // Manually set current speed to 20 by doing enough straight(25) calls
+        // (first call gives 20, second call: current=20, delta=5, 20+3=23 < 25 → no jump)
+        driver2.straight(25.0); // current becomes clamp(20, 25) = 20
+        let fl_after_first = driver2.current_speeds["fl_motor"];
+        assert_eq!(fl_after_first, 20.0, "after first straight(25), fl should be 20.0, got {fl_after_first}");
+
+        driver2.straight(25.0); // current=20, delta=5, step=23, 23>=20 so no jump, clamp(23,25)=23
+        let fl_after_second = driver2.current_speeds["fl_motor"];
+        assert_eq!(fl_after_second, 23.0, "after second straight(25), fl should be 23.0, got {fl_after_second}");
+
+        driver2.straight(25.0); // current=23, delta=2, step=26, clamp(26,25)=25
+        let fl_after_third = driver2.current_speeds["fl_motor"];
+        assert_eq!(fl_after_third, 25.0, "after third straight(25), fl should be 25.0, got {fl_after_third}");
+    }
+
+    /// Verify that target below MIN_SPEED_THRESHOLD (but above SPEED_STEP) snaps to 0.
+    #[test]
+    fn test_stiction_snap_to_zero_for_target_below_threshold() {
+        let driver = BaseDriver::new_bare_for_test();
+        // target=10, current=0: step=3, 3 < 20, target=10 < 20 → snap to 0
+        let result = driver.update_speed("fl_motor", 10.0);
+        assert_eq!(result, 0.0, "target below MIN_SPEED_THRESHOLD should snap to 0, got {result}");
     }
 }
