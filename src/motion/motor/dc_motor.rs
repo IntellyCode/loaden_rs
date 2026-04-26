@@ -1,5 +1,3 @@
-//! GPIO-backed DC motor implementation.
-
 use std::sync::Arc;
 
 use tracing::{debug, info, warn};
@@ -26,27 +24,18 @@ pub struct DCMotor {
 
 impl DCMotor {
     /// Construct a `DCMotor` by resolving pins from configuration.
-    ///
-    /// # Errors
-    /// Returns [`MotorError::Configuration`] if the motor name is absent from config.
     pub fn new(config: &Config, hardware_context: Arc<HardwareContext>, name: &str) -> Result<Self, MotorError> {
         let motor_cfg = config.motors().iter().find(|m| m.name == name)
             .ok_or_else(|| MotorError::Configuration(format!("Motor '{name}' not found in configuration.")))?;
         debug!(motor = name, rpwm = motor_cfg.rpwm, lpwm = motor_cfg.lpwm,
                r_en = motor_cfg.r_en, l_en = motor_cfg.l_en, "Motor pins resolved");
         Ok(Self {
-            name: name.to_string(),
-            hardware_context,
-            running: false,
+            name: name.to_string(), hardware_context, running: false,
             frequency: config.busses().dc_pwm_frequency,
-            rpwm_pin: motor_cfg.rpwm,
-            lpwm_pin: motor_cfg.lpwm,
-            r_en_pin: motor_cfg.r_en,
-            l_en_pin: motor_cfg.l_en,
+            rpwm_pin: motor_cfg.rpwm, lpwm_pin: motor_cfg.lpwm,
+            r_en_pin: motor_cfg.r_en, l_en_pin: motor_cfg.l_en,
             pwm_source: config.busses().dc_pwm_source.clone(),
-            pwm_forward: None,
-            pwm_reverse: None,
-            setup_complete: false,
+            pwm_forward: None, pwm_reverse: None, setup_complete: false,
         })
     }
 
@@ -69,10 +58,8 @@ impl DCMotor {
         }
         let forward = PwmPin::new(Arc::clone(&self.hardware_context), &self.pwm_source, self.rpwm_pin, self.frequency)?;
         let reverse = PwmPin::new(Arc::clone(&self.hardware_context), &self.pwm_source, self.lpwm_pin, self.frequency)?;
-        forward.start(0.0);
-        reverse.start(0.0);
-        self.pwm_forward = Some(forward);
-        self.pwm_reverse = Some(reverse);
+        forward.start(0.0); reverse.start(0.0);
+        self.pwm_forward = Some(forward); self.pwm_reverse = Some(reverse);
         self.setup_complete = true;
         debug!(motor = self.name, source = self.pwm_source, "Motor PWM setup complete");
         Ok(())
@@ -126,10 +113,7 @@ impl DCMotor {
         debug!(motor = self.name, "Motor output speed set to 0%");
     }
 
-    /// Normalize `speed` into −100..100.
-    ///
-    /// # Errors
-    /// Returns [`MotorError::Configuration`] if `speed` is NaN or infinite.
+    /// Normalize `speed` into −100..100; errors on NaN/Inf.
     pub fn normalize_speed(&self, speed: f64) -> Result<f64, MotorError> {
         if speed.is_nan() || speed.is_infinite() {
             return Err(MotorError::Configuration("Speed must be numeric.".to_string()));
@@ -156,12 +140,10 @@ impl DCMotor {
         self.set_enable(false);
         let mut cleanup_pins = vec![self.r_en_pin, self.l_en_pin];
         if self.pwm_source == "gpio" {
-            cleanup_pins.push(self.rpwm_pin);
-            cleanup_pins.push(self.lpwm_pin);
+            cleanup_pins.push(self.rpwm_pin); cleanup_pins.push(self.lpwm_pin);
         }
         self.hardware_context.gpio.lock().expect("gpio mutex poisoned").cleanup(&cleanup_pins);
-        self.setup_complete = false;
-        self.running = false;
+        self.setup_complete = false; self.running = false;
         info!(motor = self.name, "GPIO cleanup finished");
     }
 }
@@ -207,26 +189,15 @@ mod tests {
                 MotorSchema { name: "front_left".to_string(),  rpwm: 0, lpwm: 1, r_en: 22, l_en: 23, reversed: None },
                 MotorSchema { name: "front_right".to_string(), rpwm: 2, lpwm: 3, r_en: 8,  l_en: 7,  reversed: None },
             ],
-            busses: BusSchema {
-                dc_pwm_frequency: 1000,
-                dc_pwm_source: "pca".to_string(),
-                servo_pwm_frequency: None,
-                servo_pwm_source: None,
-            },
+            busses: BusSchema { dc_pwm_frequency: 1000, dc_pwm_source: "pca".to_string(),
+                servo_pwm_frequency: None, servo_pwm_source: None },
             logging: crate::config::LoggingSchema {
-                path: None,
-                default_level: crate::config::LoggingLevel::Info,
-                mode: "default".to_string(),
-                module_levels: std::collections::HashMap::new(),
+                path: None, default_level: crate::config::LoggingLevel::Info,
+                mode: "default".to_string(), module_levels: std::collections::HashMap::new(),
             },
-            controller: vec![],
-            sleep_time: 0.0,
-            recording: false,
+            controller: vec![], sleep_time: 0.0, recording: false,
             sensors: std::collections::HashMap::new(),
-            vision: None,
-            autonomous_planner: None,
-            autonomous_parameters: None,
-            motion_controller: None,
+            vision: None, autonomous_planner: None, autonomous_parameters: None, motion_controller: None,
         }
     }
 
@@ -282,8 +253,7 @@ mod tests {
         let config = make_config();
         let (hw, gpio) = fresh_hw_with_fake_gpio();
         let mut motor = DCMotor::new(&config, Arc::clone(&hw), "front_right").unwrap();
-        motor.start(-40.0);
-        motor.set_speed(-80.0);
+        motor.start(-40.0); motor.set_speed(-80.0);
         assert_eq!(hw.pca().channel_mut(motor.rpwm_pin as usize).duty_cycle(), pca_duty(0.0));
         assert_eq!(hw.pca().channel_mut(motor.lpwm_pin as usize).duty_cycle(), pca_duty(80.0));
         motor.cleanup();
@@ -291,23 +261,20 @@ mod tests {
         assert_eq!(outputs[&motor.r_en_pin], LOW);
         assert_eq!(outputs[&motor.l_en_pin], LOW);
         let cleaned = gpio.cleaned().expect("cleanup() should have called GPIO.cleanup");
-        assert!(cleaned.contains(&motor.r_en_pin));
-        assert!(cleaned.contains(&motor.l_en_pin));
+        assert!(cleaned.contains(&motor.r_en_pin) && cleaned.contains(&motor.l_en_pin));
         assert!(!motor.is_running());
     }
 
     #[test]
     fn test_missing_motor_configuration_raises_error() {
-        let result = DCMotor::new(&make_config(), make_hw(), "unknown");
-        assert!(matches!(result, Err(MotorError::Configuration(_))));
+        assert!(matches!(DCMotor::new(&make_config(), make_hw(), "unknown"), Err(MotorError::Configuration(_))));
     }
 
     #[test]
     fn test_normalize_speed_clamp_and_passthrough() {
         let motor = DCMotor::new(&make_config(), make_hw(), "front_left").unwrap();
         for &(input, expected) in &[(150.0_f64, 100.0_f64), (-150.0, -100.0), (42.0, 42.0)] {
-            assert_eq!(motor.normalize_speed(input).unwrap(), expected,
-                "normalize_speed({input})");
+            assert_eq!(motor.normalize_speed(input).unwrap(), expected, "normalize_speed({input})");
         }
     }
 
