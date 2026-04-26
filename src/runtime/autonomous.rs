@@ -125,7 +125,11 @@ impl AutonomousRobot {
                 }
                 Ok(tracks) => {
                     debug!(n_tracks = tracks.len(), "AutonomousRobot: received tracks");
+                    let mut keys: Vec<i32> = tracks.keys().copied().collect();
+                    keys.sort_unstable();
+                    crate::logs::tab("Available Persons", &format!("{keys:?}"));
                     let snapshot = self.target_snapshot(&tracks);
+                    crate::logs::tab("Tracked Person", &self.target_id.map_or_else(|| "-".into(), |t| t.to_string()));
                     let intent = self.planner.step(snapshot.as_ref());
                     if let Err(e) = self.executor.execute(intent) {
                         warn!(error = %e, "AutonomousRobot: executor error");

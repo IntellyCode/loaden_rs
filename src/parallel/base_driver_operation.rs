@@ -78,6 +78,7 @@ impl Operation for BaseDriverOperation {
             match self.instruction_queue.get_nowait() {
                 Some(next) => {
                     debug!(instruction = next.name(), "Switching to new instruction");
+                    crate::logs::tab("BaseDriver Instruction", next.name());
                     self.current_instruction = next;
                 }
                 None => return true,

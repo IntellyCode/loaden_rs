@@ -79,6 +79,7 @@ impl DataProcessor<(&NumpyFrame, &ndarray::Array2<f32>), HashMap<i32, HumanGuide
                 FramePoint { x: x1 as i32, y: y1 as i32 },
                 FramePoint { x: x2 as i32, y: y2 as i32 },
             );
+            crate::logs::tab(&format!("VisionProcessor:depth_id_{person_id}"), &format!("{:.3}", camera_point.depth));
             let moving_entity = MovingEntity::from_camera_point(camera_point, person_id);
 
             let guide_point = if moving_entity.point.depth < self.fallback_depth_meters {

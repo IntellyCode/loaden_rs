@@ -72,6 +72,9 @@ impl AutonomousPlanner {
         let heading_angle = xg.atan2(zg);
         let (speed, angular) = self.motion_controller.control(zh, heading_angle);
         debug!(speed = speed, angular = angular, "AutonomousPlanner: control output");
+        crate::logs::tab("Planner:heading_angle", &format!("{heading_angle:.1}"));
+        crate::logs::tab("Planner:speed", &format!("{speed:.1}"));
+        crate::logs::tab("Planner:angular", &format!("{angular:.1}"));
 
         vec![Box::new(SetSpeeds::new(
             speed + angular,
