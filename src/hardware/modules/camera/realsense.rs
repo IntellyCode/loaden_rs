@@ -104,8 +104,8 @@ impl Camera for RealSenseCamera {
             .flat_map(|row| (0..w).map(move |col| (row, col)))
             .flat_map(|(row, col)| {
                 match color_rs.get(col, row).expect("color pixel index out of range") {
-                    PixelKind::Rgb8 { r, g, b } => [*r, *g, *b],
-                    _ => panic!("Unexpected pixel kind for color frame (expected Rgb8)"),
+                    PixelKind::Bgr8 { r, g, b } => [*r, *g, *b],
+                    _ => panic!("Unexpected pixel kind for color frame"),
                 }
             })
             .collect();

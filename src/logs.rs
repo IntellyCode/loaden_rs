@@ -44,7 +44,7 @@ pub fn setup_logging(
             std::fs::create_dir_all(dir).expect("failed to create log directory");
             let _ = registry
                 .with(tabular_layer)
-                .with(fmt::layer().with_writer(rolling::daily(dir, "robot.log")))
+                .with(fmt::layer().with_writer(rolling::daily(dir, "robot.log")).with_ansi(false))
                 .try_init();
         } else {
             let _ = registry.with(tabular_layer).try_init();

@@ -87,7 +87,6 @@
   "sleep_time": 0.033,
   "recording": true,
   "sensors": {
-    "imu": true,
     "microprocessor": true
   },
   "vision": {
@@ -117,7 +116,8 @@
         "bottom_trim_percent": 0.1,
         "robot_width_meters": 0.45,
         "risk_horizon_meters": 2,
-        "guide_angle_smoothing": 0.9
+        "guide_angle_smoothing": 0.9,
+        "masked_max_distance": 0.7
       }
     },
     "reid": {

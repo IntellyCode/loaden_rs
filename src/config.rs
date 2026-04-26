@@ -152,11 +152,14 @@ impl VisionTrackerSchema {
     }
 }
 
+fn default_masked_max_distance() -> f64 { 0.7 }
+
 #[derive(Debug, Clone, Deserialize, serde::Serialize)]
 pub struct VfhGuiderSchema {
     pub angular_resolution_deg: f64, pub top_trim_percent: f64, pub bottom_trim_percent: f64,
     pub robot_width_meters: f64, pub risk_horizon_meters: f64,
-    pub guide_angle_smoothing: f64, pub masked_max_distance: f64,
+    pub guide_angle_smoothing: f64,
+    #[serde(default = "default_masked_max_distance")] pub masked_max_distance: f64,
 }
 
 #[derive(Debug, Clone, Deserialize, serde::Serialize)]
