@@ -15,21 +15,11 @@ struct InnerState<T> {
 
 impl<T> InnerState<T> {
     fn new() -> Self {
-        Self {
-            buffers: [None, None],
-            read_index: 1,
-            write_index: 0,
-            empty: true,
-        }
+        Self { buffers: [None, None], read_index: 1, write_index: 0, empty: true }
     }
 }
 
-/// Thread-safe double-buffered container.
-///
-/// `write` stores a value into the write slot then swaps the read/write indices
-/// under a lock — matching the Python `threading.Lock` + two-slot swap pattern.
-/// `read` returns a **clone** of the current snapshot so callers can hold it
-/// after the lock is released without racing against the next `write`.
+/// Thread-safe double-buffered container; `write` swaps slots under a lock.
 pub struct Context<T> {
     inner: Mutex<InnerState<T>>,
 }
@@ -37,9 +27,7 @@ pub struct Context<T> {
 impl<T: Clone> Context<T> {
     #[must_use]
     pub fn new() -> Self {
-        Self {
-            inner: Mutex::new(InnerState::new()),
-        }
+        Self { inner: Mutex::new(InnerState::new()) }
     }
 
     /// Write `data` into the write slot, then swap read and write indices.
@@ -51,7 +39,6 @@ impl<T: Clone> Context<T> {
         state.empty = false;
         let wi = state.write_index;
         state.buffers[wi] = Some(data);
-        // Swap indices manually to avoid two simultaneous mutable field borrows.
         let old_read = state.read_index;
         state.read_index = state.write_index;
         state.write_index = old_read;
@@ -69,7 +56,6 @@ impl<T: Clone> Context<T> {
         if state.empty {
             return Err(EmptyContextError);
         }
-        // SAFETY: empty == false guarantees buffers[read_index] is Some.
         Ok(state.buffers[state.read_index]
             .as_ref()
             .expect("read_index slot empty despite empty=false")
@@ -78,9 +64,7 @@ impl<T: Clone> Context<T> {
 }
 
 impl<T: Clone> Default for Context<T> {
-    fn default() -> Self {
-        Self::new()
-    }
+    fn default() -> Self { Self::new() }
 }
 
 #[cfg(test)]
