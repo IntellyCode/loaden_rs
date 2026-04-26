@@ -306,6 +306,7 @@ impl Config {
     #[must_use] pub fn logging(&self) -> &LoggingSchema { &self.data.logging }
     #[must_use] pub fn controller(&self) -> &[ControllerEntrySchema] { &self.data.controller }
     #[must_use] pub fn sleep_time(&self) -> f64 { self.data.sleep_time }
+    #[must_use] pub fn recording(&self) -> bool { self.data.recording }
     #[must_use] pub fn sensors(&self) -> &HashMap<String, bool> { &self.data.sensors }
     #[must_use] pub fn vision(&self) -> Option<&VisionSchema> { self.data.vision.as_ref() }
     #[must_use] pub fn autonomous_planner(&self) -> Option<&AutonomousPlannerSchema> { self.data.autonomous_planner.as_ref() }

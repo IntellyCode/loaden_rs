@@ -17,7 +17,7 @@ use crate::parallel::context::Context;
 use crate::parallel::operation::Operation;
 use crate::processing::{DataProcessor, HumanGuideWorldPoints, VisionProcessor};
 use crate::hardware::camera::{ColorFrame, DepthFrame};
-use crate::vision::{ByteTrack, IdentityGallery, PersonTrackMap};
+use crate::vision::{ByteTrack, IdentityGallery, PersonTrackMap, Recording};
 use crate::vision::inference::InferenceModel;
 use crate::vision::processing::{FindClass, LetterBoxer, ReIDPreprocessor};
 use crate::utils::similarity::l2_normalize;
@@ -113,6 +113,7 @@ pub struct VisionOperation {
     frame_index: u32,
     name: String,
     profile: VisionProfile,
+    recording: Option<Recording>,
 }
 
 impl VisionOperation {
@@ -128,6 +129,13 @@ impl VisionOperation {
         let Some(inference) = load_yolo(&PathBuf::from(&vcfg.inference.model), Arc::clone(&hw)) else { return Self::stub(context, hw); };
         let Some(osnet) = load_osnet(&PathBuf::from(&vcfg.reid.model), Arc::clone(&hw)) else { return Self::stub(context, hw); };
         let cam = &vcfg.camera;
+        let recording = if config.recording() {
+            Recording::new(cam.width, cam.height, cam.fps)
+                .map_err(|e| warn!(error=%e, "VisionOperation: failed to open recording"))
+                .ok()
+        } else {
+            None
+        };
         let pipeline = Box::new(RealPipeline {
             inference, osnet,
             letterboxer: LetterBoxer::new((cam.height, cam.width), (640, 640)),
@@ -140,11 +148,11 @@ impl VisionOperation {
             reid_refresh_interval: vcfg.reid.refresh_interval,
             embedding_dim: 512,
         });
-        Self { context, hw, pipeline: Some(pipeline), frame_index: 0, name: "VisionOperation".to_string(), profile: VisionProfile::new(30) }
+        Self { context, hw, pipeline: Some(pipeline), frame_index: 0, name: "VisionOperation".to_string(), profile: VisionProfile::new(30), recording }
     }
 
     fn stub(context: Arc<Context<CtxMap>>, hw: Arc<HardwareContext>) -> Self {
-        Self { context, hw, pipeline: None, frame_index: 0, name: "VisionOperation".to_string(), profile: VisionProfile::new(30) }
+        Self { context, hw, pipeline: None, frame_index: 0, name: "VisionOperation".to_string(), profile: VisionProfile::new(30), recording: None }
     }
 
     #[must_use]
@@ -263,6 +271,7 @@ impl VisionOperation {
 
         self.frame_index = (self.frame_index + 1) % p.reid_refresh_interval;
         self.context.write(run_vision_processor(&mut p.vision_processor, &depth_frame, &reid_tracks));
+        if let Some(rec) = &mut self.recording { rec.write(&rgb_image); }
         debug!(n_tracks = reid_tracks.nrows(), "VisionOperation: frame processed");
 
         self.profile.record("camera",    t_camera.duration_since(t0).as_secs_f64());
