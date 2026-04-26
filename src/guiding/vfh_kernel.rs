@@ -1,4 +1,3 @@
-// VFH histogram and cost kernels (mirrors vfh_kernel.py, Numba branch).
 #![allow(
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,
@@ -48,10 +47,6 @@ pub fn mean_three_largest(values: &[f32]) -> f64 {
 }
 
 /// Populate VFH obstacle histogram buffers and return `(min_avg, max_avg, spread)`.
-///
-/// All four accumulator arrays must be pre-zeroed. `histogram` / `contribution_counts`
-/// are the first `bin_count` elements of the `_accum_view` slices.
-/// `histogram_usable_view` is `histogram[3..bin_count-3]`.
 #[allow(clippy::too_many_arguments)]
 pub fn vfh_histogram_kernel(
     depth_data_trimmed: &ArrayView2<u16>,
@@ -109,7 +104,6 @@ pub fn vfh_histogram_kernel(
         }
     }
 
-    // Prefix-sum: difference arrays → cumulative histogram.
     for i in 1..histogram_accum_view.len() {
         let (ph, pc) = (histogram_accum_view[i - 1], contribution_counts_accum_view[i - 1]);
         histogram_accum_view[i] += ph;
@@ -132,9 +126,7 @@ pub fn vfh_histogram_kernel(
 }
 
 /// Evaluate VFH costs and return the minimum-cost safe bin's eval angle.
-///
-/// Two-threshold hysteresis: unsafe if risk > threshold+hyst_offset, or if already
-/// unsafe and risk > threshold-hyst_offset. Returns 0.0 if all bins are unsafe.
+/// Two-threshold hysteresis. Returns 0.0 if all bins are unsafe.
 #[allow(clippy::too_many_arguments)]
 pub fn vfh_cost_kernel(
     goal_h_angle: f64,
@@ -185,8 +177,6 @@ mod tests {
     use ndarray::{Array1, Array2};
     use super::*;
 
-    // ---- helpers ----
-
     fn ref_mean_k_smallest(values: &[f32], k: usize) -> f64 {
         let mut v: Vec<f32> = values.to_vec();
         v.sort_by(|a, b| a.partial_cmp(b).unwrap());
@@ -217,23 +207,15 @@ mod tests {
 
     #[allow(clippy::too_many_arguments)]
     fn reference_histogram_kernel(
-        depth: &Array2<u16>,
-        h_angles: &Array1<f32>,
-        wcosxcosy: &Array2<f32>,
-        exponent_scalar: f32,
-        inv_rad: f32,
-        bin_count: usize,
-        left_col: usize,
-        right_col: usize,
-        mask_threshold_mm: f32,
-        _risk_horizon_meters: f32,
+        depth: &Array2<u16>, h_angles: &Array1<f32>, wcosxcosy: &Array2<f32>,
+        exponent_scalar: f32, inv_rad: f32, bin_count: usize,
+        left_col: usize, right_col: usize, mask_threshold_mm: f32, _risk_horizon_meters: f32,
     ) -> (Array1<f32>, Array1<i32>, Array2<bool>) {
         let (height, width) = (depth.shape()[0], depth.shape()[1]);
         let mut hist_acc = Array1::<f32>::zeros(bin_count + 1);
         let mut contrib_acc = Array1::<i32>::zeros(bin_count + 1);
         let mut mask = Array2::<bool>::from_elem((height, width), false);
-        let max_li = bin_count as f32 - 0.9;
-        let max_ri = bin_count as f32 - 1.0;
+        let (max_li, max_ri) = (bin_count as f32 - 0.9, bin_count as f32 - 1.0);
         for row in 0..height {
             for col in 0..width {
                 let dv = depth[(row, col)];
@@ -247,8 +229,7 @@ mod tests {
                     let h = h_angles[col];
                     let li = ((h - exp_a) * inv_rad).clamp(0.0, max_li) as usize;
                     let ri = (((h + exp_a) * inv_rad).clamp(0.0, max_ri) + 1.1) as usize;
-                    contrib_acc[li] += 1;
-                    contrib_acc[ri] -= 1;
+                    contrib_acc[li] += 1; contrib_acc[ri] -= 1;
                     if !is_masked {
                         hist_acc[li] += 2_f32.powf(df * exponent_scalar);
                         hist_acc[ri] -= 2_f32.powf(df * exponent_scalar);
@@ -268,16 +249,9 @@ mod tests {
 
     #[allow(clippy::too_many_arguments)]
     fn call_histogram_kernel(
-        depth: &Array2<u16>,
-        h_angles: &Array1<f32>,
-        wcosxcosy: &Array2<f32>,
-        inv_rad: f32,
-        bin_count: usize,
-        left_col: usize,
-        right_col: usize,
-        mask_threshold_mm: f32,
-        exponent_scalar: f32,
-        risk_horizon_meters: f32,
+        depth: &Array2<u16>, h_angles: &Array1<f32>, wcosxcosy: &Array2<f32>,
+        inv_rad: f32, bin_count: usize, left_col: usize, right_col: usize,
+        mask_threshold_mm: f32, exponent_scalar: f32, risk_horizon_meters: f32,
     ) -> (Array1<f32>, Array1<i32>, Array2<bool>, Array1<f32>) {
         let (height, width) = (depth.shape()[0], depth.shape()[1]);
         let mut ha = Array1::<f32>::zeros(bin_count + 1);
@@ -304,47 +278,26 @@ mod tests {
         (left, right, Array1::zeros(n), Array1::from_elem(n, false), Array1::zeros(n))
     }
 
-    // ---- mean_three_smallest ----
-
     #[test]
-    fn test_mean_three_smallest_empty() { assert_abs_diff_eq!(mean_three_smallest(&[]), 0.0); }
-    #[test]
-    fn test_mean_three_smallest_single() { assert_abs_diff_eq!(mean_three_smallest(&[5.0]), 5.0); }
-    #[test]
-    fn test_mean_three_smallest_two() { assert_abs_diff_eq!(mean_three_smallest(&[3.0, 1.0]), 2.0); }
-    #[test]
-    fn test_mean_three_smallest_exactly_three() {
+    fn test_mean_three_smallest() {
+        assert_abs_diff_eq!(mean_three_smallest(&[]), 0.0);
+        assert_abs_diff_eq!(mean_three_smallest(&[5.0]), 5.0);
+        assert_abs_diff_eq!(mean_three_smallest(&[3.0, 1.0]), 2.0);
         assert_abs_diff_eq!(mean_three_smallest(&[4.0, 2.0, 6.0]), (2.0 + 4.0 + 6.0) / 3.0, epsilon = 1e-9);
-    }
-    #[test]
-    fn test_mean_three_smallest_many() {
+        assert_abs_diff_eq!(mean_three_smallest(&[1.0_f32, 1.0, 1.0, 1.0, 5.0]), 1.0, epsilon = 1e-9);
         let v = [9.0_f32, 1.0, 5.0, 3.0, 7.0, 2.0, 8.0];
         assert_abs_diff_eq!(mean_three_smallest(&v), ref_mean_k_smallest(&v, 3), epsilon = 1e-9);
     }
-    #[test]
-    fn test_mean_three_smallest_duplicates() {
-        assert_abs_diff_eq!(mean_three_smallest(&[1.0_f32, 1.0, 1.0, 1.0, 5.0]), 1.0, epsilon = 1e-9);
-    }
-
-    // ---- mean_three_largest ----
 
     #[test]
-    fn test_mean_three_largest_empty() { assert_abs_diff_eq!(mean_three_largest(&[]), 0.0); }
-    #[test]
-    fn test_mean_three_largest_single() { assert_abs_diff_eq!(mean_three_largest(&[7.0]), 7.0); }
-    #[test]
-    fn test_mean_three_largest_two() { assert_abs_diff_eq!(mean_three_largest(&[4.0, 6.0]), 5.0); }
-    #[test]
-    fn test_mean_three_largest_exactly_three() {
+    fn test_mean_three_largest() {
+        assert_abs_diff_eq!(mean_three_largest(&[]), 0.0);
+        assert_abs_diff_eq!(mean_three_largest(&[7.0]), 7.0);
+        assert_abs_diff_eq!(mean_three_largest(&[4.0, 6.0]), 5.0);
         assert_abs_diff_eq!(mean_three_largest(&[4.0, 2.0, 6.0]), (6.0 + 4.0 + 2.0) / 3.0, epsilon = 1e-9);
-    }
-    #[test]
-    fn test_mean_three_largest_many() {
         let v = [9.0_f32, 1.0, 5.0, 3.0, 7.0, 2.0, 8.0];
         assert_abs_diff_eq!(mean_three_largest(&v), ref_mean_k_largest(&v, 3), epsilon = 1e-9);
     }
-
-    // ---- histogram kernel ----
 
     #[test]
     fn test_histogram_kernel_single_obstacle() {
@@ -370,17 +323,20 @@ mod tests {
         assert!(!histogram.iter().any(|&v| v > 0.0));
     }
 
-    #[test]
-    fn test_histogram_kernel_matches_reference_implementation() {
-        let (height, width, bin_count) = (6, 8, 12);
-        let depth = seeded_depth_array(height, width);
-        let h_angles = Array1::from_shape_fn(width, |i| -0.4_f32 + 0.8 * i as f32 / (width - 1) as f32);
-        let wcosxcosy = Array2::from_elem((height, width), 15.0_f32);
+    #[allow(clippy::too_many_arguments)]
+    fn check_histogram_matches_reference(
+        depth: &Array2<u16>, h_angles: &Array1<f32>, wcosxcosy: &Array2<f32>,
+        exponent_scalar: f32, inv_rad: f32, bin_count: usize,
+        left_col: usize, right_col: usize, mask_threshold_mm: f32, risk_horizon_meters: f32,
+    ) {
+        let (height, width) = (depth.shape()[0], depth.shape()[1]);
         let (ref_hist, ref_contrib, ref_mask) = reference_histogram_kernel(
-            &depth, &h_angles, &wcosxcosy, -0.0005, 4.0, bin_count, 2, 5, 800.0, 5.0,
+            depth, h_angles, wcosxcosy, exponent_scalar, inv_rad, bin_count,
+            left_col, right_col, mask_threshold_mm, risk_horizon_meters,
         );
         let (histogram, contribution_counts, mask, _) = call_histogram_kernel(
-            &depth, &h_angles, &wcosxcosy, 4.0, bin_count, 2, 5, 800.0, -0.0005, 5.0,
+            depth, h_angles, wcosxcosy, inv_rad, bin_count,
+            left_col, right_col, mask_threshold_mm, exponent_scalar, risk_horizon_meters,
         );
         for i in 0..bin_count {
             assert_abs_diff_eq!(histogram[i], ref_hist[i], epsilon = 1e-4);
@@ -394,26 +350,21 @@ mod tests {
     }
 
     #[test]
+    fn test_histogram_kernel_matches_reference_implementation() {
+        let (height, width, bin_count) = (6, 8, 12);
+        let depth = seeded_depth_array(height, width);
+        let h_angles = Array1::from_shape_fn(width, |i| -0.4_f32 + 0.8 * i as f32 / (width - 1) as f32);
+        let wcosxcosy = Array2::from_elem((height, width), 15.0_f32);
+        check_histogram_matches_reference(&depth, &h_angles, &wcosxcosy, -0.0005, 4.0, bin_count, 2, 5, 800.0, 5.0);
+    }
+
+    #[test]
     fn test_histogram_kernel_large_seeded_equivalence() {
         let (height, width, bin_count) = (12, 16, 18);
         let depth = seeded_depth_array(height, width);
         let h_angles = Array1::from_shape_fn(width, |i| -0.6_f32 + 1.2 * i as f32 / (width - 1) as f32);
         let wcosxcosy = Array2::from_elem((height, width), 20.0_f32);
-        let (ref_hist, ref_contrib, ref_mask) = reference_histogram_kernel(
-            &depth, &h_angles, &wcosxcosy, -0.0003, 5.0, bin_count, 4, 11, 1200.0, 3.0,
-        );
-        let (histogram, contribution_counts, mask, _) = call_histogram_kernel(
-            &depth, &h_angles, &wcosxcosy, 5.0, bin_count, 4, 11, 1200.0, -0.0003, 3.0,
-        );
-        for i in 0..bin_count {
-            assert_abs_diff_eq!(histogram[i], ref_hist[i], epsilon = 1e-4);
-            assert_eq!(contribution_counts[i], ref_contrib[i]);
-        }
-        for row in 0..height {
-            for col in 0..width {
-                assert_eq!(mask[(row, col)], ref_mask[(row, col)]);
-            }
-        }
+        check_histogram_matches_reference(&depth, &h_angles, &wcosxcosy, -0.0003, 5.0, bin_count, 4, 11, 1200.0, 3.0);
     }
 
     #[test]
@@ -428,10 +379,8 @@ mod tests {
         assert!(histogram.iter().any(|&v| v > 0.0)); // risk_horizon not applied in Numba kernel
     }
 
-    // ---- cost kernel ----
-
     #[test]
-    fn test_cost_kernel_returns_zero_for_all_safe_bins_at_goal() {
+    fn test_cost_kernel_basic() {
         let (left, right, usable, mut mask, mut buf) = make_cost_kernel_inputs(10);
         let angle = vfh_cost_kernel(0.0, 0.0, &left.view(), &right.view(), 1.2, 0.8, 1.0, 0.1,
             &usable.view(), &mut mask.view_mut(), &mut buf.view_mut());
@@ -439,7 +388,7 @@ mod tests {
     }
 
     #[test]
-    fn test_cost_kernel_marks_bins_unsafe_above_high_threshold() {
+    fn test_cost_kernel_marks_bins_unsafe() {
         let (left, right, mut usable, mut mask, mut buf) = make_cost_kernel_inputs(4);
         usable[1] = 2.0; usable[2] = 2.0;
         let _ = vfh_cost_kernel(0.0, 0.0, &left.view(), &right.view(), 1.2, 0.8, 1.0, 0.1,
@@ -449,19 +398,18 @@ mod tests {
     }
 
     #[test]
-    fn test_cost_kernel_hysteresis_keeps_unsafe_above_low_threshold() {
+    fn test_cost_kernel_hysteresis() {
+        // keeps unsafe above low threshold
         let (left, right, mut usable, mut mask, mut buf) = make_cost_kernel_inputs(4);
         mask[1] = true; usable[1] = 0.95;
-        let _ = vfh_cost_kernel(0.0, 0.0, &left.view(), &right.view(), 1.2, 0.8, 1.0, 0.1,
+        vfh_cost_kernel(0.0, 0.0, &left.view(), &right.view(), 1.2, 0.8, 1.0, 0.1,
             &usable.view(), &mut mask.view_mut(), &mut buf.view_mut());
         assert!(mask[1]);
-    }
 
-    #[test]
-    fn test_cost_kernel_hysteresis_clears_below_low_threshold() {
+        // clears below low threshold
         let (left, right, mut usable, mut mask, mut buf) = make_cost_kernel_inputs(4);
         mask[1] = true; usable[1] = 0.5;
-        let _ = vfh_cost_kernel(0.0, 0.0, &left.view(), &right.view(), 1.2, 0.8, 1.0, 0.1,
+        vfh_cost_kernel(0.0, 0.0, &left.view(), &right.view(), 1.2, 0.8, 1.0, 0.1,
             &usable.view(), &mut mask.view_mut(), &mut buf.view_mut());
         assert!(!mask[1]);
     }
@@ -487,8 +435,6 @@ mod tests {
             0.0
         );
     }
-
-    // ---- end-to-end ----
 
     #[test]
     fn test_end_to_end_histogram_then_cost() {
