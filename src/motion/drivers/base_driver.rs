@@ -82,10 +82,7 @@ impl BaseDriver {
     }
 
     fn apply_wheel_speeds(&mut self, fl: f64, fr: f64, bl: f64, br: f64) {
-        let speeds = [
-            ("fl_motor", fl), ("fr_motor", fr), ("bl_motor", bl), ("br_motor", br),
-        ];
-        for (name, target) in speeds {
+        for (name, target) in [("fl_motor", fl), ("fr_motor", fr), ("bl_motor", bl), ("br_motor", br)] {
             let s = self.step_motor(name, target);
             self.current_speeds.insert(name.to_string(), s);
         }
@@ -103,14 +100,10 @@ impl BaseDriver {
     }
 
     #[must_use]
-    pub fn current_speed(&self, name: &str) -> Option<f64> {
-        self.current_speeds.get(name).copied()
-    }
+    pub fn current_speed(&self, name: &str) -> Option<f64> { self.current_speeds.get(name).copied() }
 
     #[inline]
-    fn step_motor(&self, name: &str, target: f64) -> f64 {
-        Self::clamp_speed(self.update_speed(name, target), target)
-    }
+    fn step_motor(&self, name: &str, target: f64) -> f64 { Self::clamp_speed(self.update_speed(name, target), target) }
 
     fn update_speed(&self, motor_name: &str, target_speed: f64) -> f64 {
         let current = *self.current_speeds
@@ -232,7 +225,6 @@ mod tests {
     fn test_stiction_jump_from_zero_to_target_above_threshold() {
         let driver = BaseDriver::new_bare_for_test();
         assert_eq!(driver.update_speed("fl_motor", 25.0), MIN_SPEED_THRESHOLD);
-
         let mut d = BaseDriver::new_bare_for_test();
         d.straight(25.0); assert_eq!(d.current_speeds["fl_motor"], 20.0);
         d.straight(25.0); assert_eq!(d.current_speeds["fl_motor"], 23.0);
