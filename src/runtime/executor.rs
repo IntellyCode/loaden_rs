@@ -1,10 +1,4 @@
-//! Executor — dispatches a planning `Intent` to the robot's capabilities.
-//!
-//! Mirrors `robot/runtime/executor.py`.
-//!
-//! The `Executor` holds a reference to the `Capabilities` map and validates
-//! that every operation ID in the incoming intent is known before dispatching
-//! instructions.
+//! `Executor` — dispatches a planning `Intent` to the robot's capabilities.
 
 use std::collections::HashSet;
 
@@ -17,7 +11,7 @@ use crate::planning::Intent;
 /// Errors that can arise during intent execution.
 #[derive(Debug, Error)]
 pub enum ExecutorError {
-    /// The intent references an operation that is not registered in capabilities.
+    /// Intent references an operation not registered in capabilities.
     #[error(
         "Intent includes operations that are not available in the runtime capabilities: {0:?}"
     )]
@@ -38,19 +32,19 @@ impl Executor {
         Self { capabilities, keys }
     }
 
-    /// Execute a single planning step by dispatching all instructions in the
-    /// intent to their respective operations.
+    /// Execute a single planning step; routes all instructions to their operations.
     ///
     /// # Errors
-    /// Returns [`ExecutorError::UnknownOperation`] if the intent references an
-    /// operation ID that is not registered in the capabilities map.
+    /// Returns [`ExecutorError::UnknownOperation`] if the intent references an unknown ID.
     pub fn execute(&self, intent: Intent) -> Result<(), ExecutorError> {
-        let intent_keys: HashSet<String> = intent.keys().cloned().collect();
-        let unknown: Vec<String> = intent_keys.difference(&self.keys).cloned().collect();
+        let unknown: Vec<String> = intent
+            .keys()
+            .filter(|k| !self.keys.contains(*k))
+            .cloned()
+            .collect();
         if !unknown.is_empty() {
             return Err(ExecutorError::UnknownOperation(unknown));
         }
-
         for (key, instructions) in intent {
             if let Some(op) = self.capabilities.get(&key) {
                 for instruction in instructions {
@@ -58,14 +52,9 @@ impl Executor {
                 }
             }
         }
-
         Ok(())
     }
 }
-
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
 
 #[cfg(test)]
 mod tests {
@@ -97,23 +86,17 @@ mod tests {
         let caps = make_capabilities();
         let op_ref = Arc::clone(caps.get("0").unwrap());
         let executor = Executor::new(caps);
-
         let mut intent = Intent::new();
         intent.insert("0".to_string(), vec![Box::new(Straight::new(50.0))]);
-
         executor.execute(intent).expect("execute should succeed");
         assert_eq!(op_ref.instruction_queue.len(), 1);
     }
 
     #[test]
     fn test_execute_returns_error_for_unknown_key() {
-        let caps = make_capabilities();
-        let executor = Executor::new(caps);
-
+        let executor = Executor::new(make_capabilities());
         let mut intent = Intent::new();
         intent.insert("unknown".to_string(), vec![Box::new(Straight::new(0.0))]);
-
-        let result = executor.execute(intent);
-        assert!(result.is_err());
+        assert!(executor.execute(intent).is_err());
     }
 }
