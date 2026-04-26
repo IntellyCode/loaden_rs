@@ -1,4 +1,4 @@
-// Mirrors VfhGuider from vfh_guider.py (tests/vfh-kernel-optimized branch).
+// VFH-based guide target selector (mirrors vfh_guider.py).
 #![allow(
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,
@@ -25,7 +25,6 @@ pub struct VfhGuiderParams {
     pub robot_width_meters: f64,
     pub risk_horizon_meters: f64,
     pub guide_angle_smoothing: f64,
-    /// Maximum depth (m) at which a human-bbox pixel is masked from the obstacle histogram.
     pub masked_max_distance: f64,
 }
 
@@ -44,8 +43,7 @@ impl From<VfhGuiderSchema> for VfhGuiderParams {
 }
 
 /// Guide target selection using the VFH pipeline.
-///
-/// Pre-allocates all working buffers in [`VfhGuider::new`] to avoid per-frame allocation.
+/// Pre-allocates all working buffers in [`VfhGuider::new`].
 pub struct VfhGuider {
     pub params: VfhGuiderParams,
     pub intrinsics: Intrinsics,
@@ -66,7 +64,6 @@ pub struct VfhGuider {
     pub histogram: Array1<f32>,
     pub contribution_counts: Array1<i32>,
     pub histogram_usable_view: Array1<f32>,
-    /// Per-usable-bin unsafe mask (hysteresis state).
     pub unsafe_bin_mask: Array1<bool>,
     pub hist_buffer2_f32: Array1<f32>,
     pub angle_boundaries: Array1<f32>,
@@ -87,7 +84,7 @@ impl VfhGuider {
     pub const CFUNC_GOAL_W: f64 = 5.0;
     pub const CFUNC_PREV_W: f64 = 3.0;
 
-    /// Build a `VfhGuider` from params and camera intrinsics, pre-allocating all buffers.
+    /// Build a `VfhGuider`, pre-allocating all buffers.
     ///
     /// # Panics
     /// Panics if `bin_count < 7` or `guide_angle_smoothing` is not in `(0, 1]`.
@@ -109,11 +106,10 @@ impl VfhGuider {
             if n_bounds == 1 { 0.0_f32 }
             else { -half_hfov + 2.0 * half_hfov * (i as f32 / (n_bounds - 1) as f32) }
         });
-        let left_angle_boundaries = angle_boundaries.slice(s![3..n_bounds - 4]).to_owned();
+        let left_angle_boundaries  = angle_boundaries.slice(s![3..n_bounds - 4]).to_owned();
         let right_angle_boundaries = angle_boundaries.slice(s![4..n_bounds - 3]).to_owned();
 
-        let fx = intrinsics.fx;
-        let ppx = intrinsics.ppx;
+        let (fx, ppx) = (intrinsics.fx, intrinsics.ppx);
         let width_i = width as i32;
         let mut pixel_boundaries = Array1::<i32>::from_shape_fn(n_bounds, |i| {
             (fx * angle_boundaries[i].tan() + ppx) as i32
@@ -136,16 +132,16 @@ impl VfhGuider {
             exponent_scalar,
             top_trim,
             bottom_trim,
-            horizontal_angles_lookup: Array1::<f32>::zeros(width),
-            wcosxcosy_lookup: Array2::<f32>::zeros((trimmed_height, width)),
-            valid_pixel_mask: Array2::<bool>::from_elem((trimmed_height, width), false),
-            histogram_accum_view: Array1::<f32>::zeros(bin_count + 1),
-            contribution_counts_accum_view: Array1::<i32>::zeros(bin_count + 1),
-            histogram: Array1::<f32>::zeros(bin_count),
-            contribution_counts: Array1::<i32>::zeros(bin_count),
-            histogram_usable_view: Array1::<f32>::zeros(usable_len),
-            unsafe_bin_mask: Array1::<bool>::from_elem(usable_len, false),
-            hist_buffer2_f32: Array1::<f32>::zeros(usable_len),
+            horizontal_angles_lookup:         Array1::<f32>::zeros(width),
+            wcosxcosy_lookup:                 Array2::<f32>::zeros((trimmed_height, width)),
+            valid_pixel_mask:                 Array2::<bool>::from_elem((trimmed_height, width), false),
+            histogram_accum_view:             Array1::<f32>::zeros(bin_count + 1),
+            contribution_counts_accum_view:   Array1::<i32>::zeros(bin_count + 1),
+            histogram:                        Array1::<f32>::zeros(bin_count),
+            contribution_counts:              Array1::<i32>::zeros(bin_count),
+            histogram_usable_view:            Array1::<f32>::zeros(usable_len),
+            unsafe_bin_mask:                  Array1::<bool>::from_elem(usable_len, false),
+            hist_buffer2_f32:                 Array1::<f32>::zeros(usable_len),
             angle_boundaries,
             left_angle_boundaries,
             right_angle_boundaries,
@@ -162,11 +158,9 @@ impl VfhGuider {
     fn compute_lookups(&mut self) {
         let (fx, fy, ppx, ppy) = (self.intrinsics.fx, self.intrinsics.fy, self.intrinsics.ppx, self.intrinsics.ppy);
         let half_w_mm = ((self.params.robot_width_meters + Self::ROBOT_WIDTH_EPSILON) * 1000.0 / 2.0) as f32;
-        let half_hfov = self.half_hfov;
-
         for col in 0..self.width {
             let dx = col as f32 - ppx;
-            self.horizontal_angles_lookup[col] = (dx / fx).atan() + half_hfov;
+            self.horizontal_angles_lookup[col] = (dx / fx).atan() + self.half_hfov;
         }
         for row in 0..self.trimmed_height {
             let dy = row as f32 - ppy;
@@ -192,10 +186,9 @@ impl VfhGuider {
         let (row_start, row_end) = (self.top_trim, h - self.bottom_trim);
         let width = self.width;
 
-        let depth_f32 = depth_frame.get_data();
-        let slice = depth_f32.slice(s![row_start..row_end, ..]);
-        let trimmed_height = row_end - row_start;
-        let depth_trimmed: Array2<u16> = Array2::from_shape_fn((trimmed_height, width), |(r, c)| {
+        let slice = depth_frame.get_data().slice(s![row_start..row_end, ..]);
+        let trimmed_h = row_end - row_start;
+        let depth_trimmed: Array2<u16> = Array2::from_shape_fn((trimmed_h, width), |(r, c)| {
             let v = slice[(r, c)];
             if v <= 0.0 { 0u16 } else if v >= 65535.0 { 65535u16 } else { v as u16 }
         });
@@ -232,14 +225,10 @@ impl VfhGuider {
             / f64::from(self.intrinsics.fx)).atan();
 
         let angle = vfh_cost_kernel(
-            goal_h_angle,
-            self.prev_angle,
-            &self.left_angle_boundaries.view(),
-            &self.right_angle_boundaries.view(),
-            Self::CFUNC_GOAL_W,
-            Self::CFUNC_PREV_W,
-            self.threshold,
-            self.hyst_offset,
+            goal_h_angle, self.prev_angle,
+            &self.left_angle_boundaries.view(), &self.right_angle_boundaries.view(),
+            Self::CFUNC_GOAL_W, Self::CFUNC_PREV_W,
+            self.threshold, self.hyst_offset,
             &self.histogram_usable_view.view(),
             &mut self.unsafe_bin_mask.view_mut(),
             &mut self.hist_buffer2_f32.view_mut(),
@@ -247,7 +236,6 @@ impl VfhGuider {
 
         self.guide_angle.update(angle);
         self.prev_angle = self.guide_angle.as_f64();
-
         let smoothed = self.guide_angle.as_f64();
         GuidePoint {
             point: CameraPoint {
@@ -269,7 +257,6 @@ impl Guider for VfhGuider {
 mod tests {
     use approx::assert_abs_diff_eq;
     use ndarray::Array2;
-
     use super::*;
     use crate::core::{CameraPoint, MovingEntity};
     use crate::hardware::{DistortionModel, Intrinsics, NumpyFrame};
@@ -297,8 +284,7 @@ mod tests {
     }
 
     fn make_guider(width: u32, height: u32) -> VfhGuider {
-        let intrinsics = fake_intrinsics(width, height);
-        VfhGuider::new(default_params(), &intrinsics, height as usize, width as usize)
+        VfhGuider::new(default_params(), &fake_intrinsics(width, height), height as usize, width as usize)
     }
 
     #[test]
@@ -325,13 +311,9 @@ mod tests {
         let (width, height): (u32, u32) = (32, 24);
         let intrinsics = fake_intrinsics(width, height);
         let params = VfhGuiderParams {
-            angular_resolution_deg: 10.0,
-            top_trim_percent: 0.0,
-            bottom_trim_percent: 0.0,
-            robot_width_meters: 0.4,
-            risk_horizon_meters: 2.0,
-            guide_angle_smoothing: 1.0,
-            masked_max_distance: 1.0,
+            angular_resolution_deg: 10.0, top_trim_percent: 0.0, bottom_trim_percent: 0.0,
+            robot_width_meters: 0.4, risk_horizon_meters: 2.0,
+            guide_angle_smoothing: 1.0, masked_max_distance: 1.0,
         };
         let mut depth = Array2::<f32>::from_elem((height as usize, width as usize), 1500.0_f32);
         for row in 0..height as usize { for col in 0..16 { depth[(row, col)] = 300.0; } }
@@ -340,42 +322,34 @@ mod tests {
             point: CameraPoint { x: f64::from(width) / 2.0, y: f64::from(height) / 2.0, depth: 1.5 },
             track_id: 1,
         };
-        let mut guider = VfhGuider::new(params, &intrinsics, height as usize, width as usize);
-        let gp1 = guider.point(&entity, 14, 18, &depth_frame);
-        let mut guider2 = VfhGuider::new(params, &intrinsics, height as usize, width as usize);
-        let gp2 = guider2.point(&entity, 14, 18, &depth_frame);
+        let mut g1 = VfhGuider::new(params, &intrinsics, height as usize, width as usize);
+        let gp1 = g1.point(&entity, 14, 18, &depth_frame);
+        let mut g2 = VfhGuider::new(params, &intrinsics, height as usize, width as usize);
+        let gp2 = g2.point(&entity, 14, 18, &depth_frame);
         assert_abs_diff_eq!(gp1.point.x, gp2.point.x, epsilon = 1e-6);
         assert_abs_diff_eq!(gp1.point.y, gp2.point.y, epsilon = 1e-6);
         assert_abs_diff_eq!(gp1.point.depth, gp2.point.depth, epsilon = 1e-9);
         assert_abs_diff_eq!(gp1.point.y, f64::from(height) / 2.0, epsilon = 1e-9);
         assert_abs_diff_eq!(gp1.point.depth, 0.75, epsilon = 1e-9);
         assert!(gp1.point.x >= 0.0 && gp1.point.x <= f64::from(width),
-            "guide_x {} out of frame [0, {}]", gp1.point.x, width);
+            "guide_x {} out of [0, {}]", gp1.point.x, width);
     }
 
     #[test]
     fn test_vfh_guider_update_angle() {
         let mut guider = make_guider(64, 48);
-        let entity = MovingEntity {
-            point: CameraPoint { x: 60.0, y: 24.0, depth: 1.5 },
-            track_id: 1,
-        };
+        let entity = MovingEntity { point: CameraPoint { x: 60.0, y: 24.0, depth: 1.5 }, track_id: 1 };
         guider.update_angle(&entity);
-        let expected = ((60.0_f64 - 32.0) / 64.0).atan();
-        assert_abs_diff_eq!(guider.guide_angle.as_f64(), expected, epsilon = 1e-6);
+        assert_abs_diff_eq!(guider.guide_angle.as_f64(), ((60.0_f64 - 32.0) / 64.0).atan(), epsilon = 1e-6);
     }
 
     #[test]
     fn test_vfh_guider_from_schema() {
         use crate::config::VfhGuiderSchema;
         let schema = VfhGuiderSchema {
-            angular_resolution_deg: 2.0,
-            top_trim_percent: 0.2,
-            bottom_trim_percent: 0.1,
-            robot_width_meters: 0.45,
-            risk_horizon_meters: 1.5,
-            guide_angle_smoothing: 0.9,
-            masked_max_distance: 0.7,
+            angular_resolution_deg: 2.0, top_trim_percent: 0.2, bottom_trim_percent: 0.1,
+            robot_width_meters: 0.45, risk_horizon_meters: 1.5,
+            guide_angle_smoothing: 0.9, masked_max_distance: 0.7,
         };
         let params = VfhGuiderParams::from(schema.clone());
         assert_abs_diff_eq!(params.angular_resolution_deg, schema.angular_resolution_deg, epsilon = 1e-12);
