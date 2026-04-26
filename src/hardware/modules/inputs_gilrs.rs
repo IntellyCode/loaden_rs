@@ -13,10 +13,6 @@ use crate::hardware::modules::inputs::{Gamepad, UnpluggedError};
 use crate::input::Event;
 
 /// Convert a gilrs event to an evdev-style `Event`; returns `None` for unmapped kinds.
-///
-/// Axis scaling: gilrs reports `-1.0..=1.0`; we scale to 0..=255 with
-/// `state = ((value + 1.0) * 127.5).round() as i32`.
-/// Y axes are negated so "push up = lower raw value" matches the evdev convention.
 pub fn gilrs_event_to_evdev(ev: &gilrs::Event) -> Option<Event> {
     let (code, state) = match ev.event {
         EventType::AxisChanged(axis, value, _) => {
@@ -62,16 +58,13 @@ fn btn_to_evdev(button: Button) -> Option<&'static str> {
 }
 
 /// Hardware gamepad using the `gilrs` cross-platform library.
-///
-/// Picks the first connected gamepad on construction and tracks it by ID.
-/// Wrapped in a `Mutex` so `GilrsGamepad` satisfies `Send + Sync`.
 pub struct GilrsGamepad {
     gilrs: Mutex<gilrs::Gilrs>,
     active_gamepad_id: Option<gilrs::GamepadId>,
 }
 
 impl GilrsGamepad {
-    /// Construct a new `GilrsGamepad`. Returns `Err(UnpluggedError)` if no gamepad is connected.
+    /// Construct a new `GilrsGamepad`.
     ///
     /// # Errors
     /// Returns `UnpluggedError` when gilrs cannot initialise or no gamepad is detected.

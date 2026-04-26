@@ -12,9 +12,6 @@ use super::ads::Ads1115;
 type Driver = Ads1x1x<I2c, ads1x1x::ic::Ads1115, ads1x1x::ic::Resolution16Bit, ads1x1x::mode::OneShot>;
 
 /// Real ADS1115 implementation using rppal's I2C.
-///
-/// The underlying driver takes `&mut self`, but [`Ads1115`] exposes `read` as `&self`.
-/// A [`RefCell`] provides the required interior mutability.
 pub struct RpiAds1115 {
     driver: RefCell<Driver>,
     gain: RefCell<i32>,
@@ -69,8 +66,6 @@ impl Ads1115 for RpiAds1115 {
     }
 
     /// Read the raw 16-bit signed value from the given single-ended channel (0-3).
-    ///
-    /// Uses one-shot mode: triggers a conversion and blocks until ready. Returns 0 on error.
     fn read(&self, channel: u8) -> i32 {
         let mut drv = self.driver.borrow_mut();
         let raw: nb::Result<i16, _> = match channel {

@@ -37,9 +37,6 @@ impl FakeGamepad {
     }
 
     /// Enqueue an event to be returned on the next `read`.
-    ///
-    /// # Panics
-    /// Panics if the internal events mutex is poisoned.
     pub fn push_event(&self, event: Event) {
         self.events.lock().unwrap().push_back(event);
     }
@@ -62,7 +59,7 @@ pub struct Devices {
     pub gamepads: Vec<Arc<Mutex<FakeGamepad>>>,
 }
 
-/// Top-level inputs handle — equivalent to the module-level `inputs` singleton in Python.
+/// Top-level inputs handle.
 pub struct Inputs {
     pub devices: Devices,
 }

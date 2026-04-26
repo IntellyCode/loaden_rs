@@ -17,8 +17,6 @@ impl ReIDPreprocessor {
     pub fn new() -> Self { Self }
 
     /// Crop and resize boxes from `frame` into `(N, TARGET_HEIGHT, TARGET_WIDTH, 3)`.
-    ///
-    /// `boxes` = `(N, 4+)` with `[x1, y1, x2, y2, ...]` in pixel coords.
     #[must_use]
     pub fn preprocess(&self, frame: &RgbImage, boxes: &Array2<f32>) -> Array4<u8> {
         let n = boxes.nrows();

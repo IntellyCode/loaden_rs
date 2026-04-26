@@ -20,12 +20,6 @@ use super::intrinsics::{DistortionModel, Intrinsics};
 use super::Camera;
 
 /// RealSense camera backed by `realsense-rust`.
-///
-/// Call [`Camera::setup`] before [`Camera::read`]. The `device` parameter of `setup` is
-/// ignored: the RealSense SDK auto-enumerates connected devices.
-///
-/// `ActivePipeline` holds `NonNull` raw pointers that are not `Sync`. We wrap it in a
-/// `Mutex` so `RealSenseCamera` satisfies the `Camera: Sync` bound.
 pub struct RealSenseCamera {
     pipeline: Mutex<Option<ActivePipeline>>,
     depth_intrinsics: Intrinsics,

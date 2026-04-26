@@ -5,8 +5,6 @@ use serde_json::{json, Value};
 use crate::utils::Data;
 
 /// Controller signal snapshot holding named optional floating-point values.
-///
-/// `None` for a key means value unknown/filtered; absent key means not received.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ControllerSignal {
     pub values: HashMap<String, Option<f64>>,

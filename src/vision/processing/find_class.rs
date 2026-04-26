@@ -3,12 +3,6 @@ use ndarray::Array2;
 use crate::processing::DataProcessor;
 
 /// Filter YOLO detections by class ID and minimum confidence score.
-///
-/// Mirrors `FindClass` from Python.
-///
-/// The input slice `res` is indexed by class ID.  Each element is a 2-D array
-/// whose rows are individual detections and whose column 4 is the confidence
-/// score.
 pub struct FindClass {
     pub class_id: usize,
     pub min_conf: f32,

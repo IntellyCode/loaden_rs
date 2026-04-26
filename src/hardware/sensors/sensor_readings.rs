@@ -5,9 +5,6 @@ use serde_json::Value;
 use crate::utils::data::Data;
 
 /// Holds the latest readings for each sensor group.
-///
-/// Each group is a named bucket (e.g. `"imu"`) containing a flat map of
-/// field name → JSON value.
 #[derive(Debug, Clone)]
 pub struct SensorReadings {
     readings: HashMap<String, HashMap<String, Value>>,

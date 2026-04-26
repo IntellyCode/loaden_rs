@@ -24,8 +24,6 @@ impl BaseRobot {
     }
 
     /// Wrap `op` in a new `OperationRunner` and add it.
-    ///
-    /// `slow = true` inserts a 10 ms sleep between loop iterations.
     pub fn register<O: crate::parallel::Operation>(
         &mut self,
         op: O,

@@ -12,10 +12,6 @@ use super::modules::{RpiAds1115, RpiGpio, RpiPca9685, RpiVDevice};
 use crate::hardware::camera::RealSenseCamera;
 
 /// Central hardware context — owns every shared bus behind a `Mutex`.
-///
-/// Each accessor acquires the matching mutex and returns the guard, mirroring Python's
-/// `contextmanager`-based helpers. The `simulate` feature flag decides which concrete
-/// buses are constructed.
 pub struct HardwareContext {
     i2c: Mutex<Box<dyn I2c>>,
     /// Exposed as `pub(crate)` so `BaseDriver::drop` can lock it directly with poison handling.
@@ -46,9 +42,6 @@ impl HardwareContext {
 #[cfg(all(not(feature = "simulate"), target_os = "linux"))]
 impl HardwareContext {
     /// Construct a real-hardware context targeting a Raspberry Pi.
-    ///
-    /// All initialisation failures are fatal — `.expect()` is used throughout.
-    /// I2C addresses: PCA9685 → bus 1 / 0x40; ADS1115 → bus 1 / 0x48.
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -94,11 +87,6 @@ impl HardwareContext {
     }
 
     /// Acquire the Hailo bus and return the raw `hailo_vdevice` handle with the lock guard.
-    ///
-    /// Real-hardware only. The caller must keep the guard alive for any HailoRT call.
-    ///
-    /// # Panics
-    /// Panics if the hailo mutex is poisoned.
     #[cfg(all(not(feature = "simulate"), target_os = "linux"))]
     pub fn hailo_raw(
         &self,
@@ -109,9 +97,6 @@ impl HardwareContext {
     }
 
     /// Acquire the ADS bus with an optional gain override applied before returning the guard.
-    ///
-    /// # Panics
-    /// Panics if the ads mutex is poisoned.
     pub fn ads_channel(&self, _ch: u8, gain: Option<i32>) -> MutexGuard<'_, Box<dyn Ads1115>> {
         let mut guard = self.ads.lock().expect("ads mutex poisoned");
         if let Some(g) = gain {

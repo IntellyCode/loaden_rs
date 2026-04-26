@@ -38,9 +38,6 @@ impl OperationRunner {
     }
 
     /// Spawn a thread that runs `op` through the lifecycle states.
-    ///
-    /// # Panics
-    /// Panics if called while a thread is already running.
     pub fn start<O: Operation>(&mut self, mut op: O) {
         assert!(self.thread.is_none(), "OperationRunner::start called while a thread is already active");
 
@@ -81,16 +78,11 @@ impl OperationRunner {
     }
 
     /// Signal the running thread to exit.
-    ///
-    /// # Panics
-    /// Panics if the status mutex is poisoned.
     pub fn request_stop(&self) {
         self.status.lock().expect("status mutex poisoned").state = ThreadState::Stopping;
     }
 
     /// Wait for the thread to finish.
-    ///
-    /// If `timeout` is `Some`, returns after that duration even if the thread is still running.
     pub fn join(&mut self, timeout: Option<Duration>) {
         let Some(handle) = self.thread.take() else { return };
 
@@ -111,9 +103,6 @@ impl OperationRunner {
     }
 
     /// Return a snapshot of the current [`ThreadStatus`].
-    ///
-    /// # Panics
-    /// Panics if the status mutex is poisoned.
     #[must_use]
     pub fn status(&self) -> ThreadStatus {
         self.status.lock().expect("status mutex poisoned").clone()

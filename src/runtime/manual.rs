@@ -98,11 +98,6 @@ impl ManualRobot {
     }
 
     /// Start all operations and run the manual control loop.
-    ///
-    /// Loop exits when `b_button` is pressed or Ctrl+C is received.
-    ///
-    /// # Panics
-    /// Panics if called a second time (operations are consumed on first call).
     pub fn run(&mut self) {
         info!("ManualRobot: starting operations");
         self.controller_runner.start(self.controller_op.take().expect("ManualRobot::run called twice"));

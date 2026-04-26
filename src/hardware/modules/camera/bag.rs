@@ -13,9 +13,6 @@ use super::intrinsics::Intrinsics;
 use super::Camera;
 
 /// Bag-file replay camera (stub).
-///
-/// On simulate builds wraps [`FakeCamera`] and logs a warning; `path` is stored for
-/// diagnostics but not opened.
 pub struct BagCamera {
     path: PathBuf,
     inner: FakeCamera,

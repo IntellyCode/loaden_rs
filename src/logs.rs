@@ -10,11 +10,6 @@ use tracing_subscriber::prelude::*;
 
 /// Initialise the global tracing subscriber.
 ///
-/// - `path` — optional daily-rotating log directory.
-/// - `level` — minimum level; Python aliases (SUCCESS, CRITICAL, WARNING) are mapped.
-/// - `mode` — `"default"` or `None`: stderr. `"tabular"`: no-op (not ported).
-/// - `module_levels` — per-module overrides applied as `EnvFilter` directives.
-///
 /// # Panics
 /// Panics if `path` is `Some` and the log directory cannot be created.
 #[allow(clippy::implicit_hasher)]
@@ -54,9 +49,6 @@ pub fn setup_logging(
 }
 
 /// Reconfigure logging from a loaded `Config`'s logging block.
-///
-/// Convenience wrapper used by both binary entry points to avoid duplicating the
-/// level/module-level extraction logic.
 pub fn reconfigure_from_config(config: &crate::config::Config) {
     let log = config.logging();
     let path = log.path.as_deref().map(std::path::Path::new);

@@ -29,9 +29,6 @@ pub struct AutonomousPlanner {
 
 impl AutonomousPlanner {
     /// Construct an `AutonomousPlanner`.
-    ///
-    /// # Panics
-    /// Panics if `params.guide_point_smoothing` is not in `(0, 1]`.
     #[must_use]
     pub fn new(params: AutonomousParams, motion_params: MotionControllerSchema, base_op_id: String) -> Self {
         let alpha = params.guide_point_smoothing;

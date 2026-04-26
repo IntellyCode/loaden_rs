@@ -18,9 +18,6 @@ use super::hailo::{check, is_nms_order, HailoInferenceModel};
 const MAX_BINDINGS: usize = 8;
 
 /// Batched Hailo 8 NPU inference for ReID / OSNet-style models.
-///
-/// Input: `(N, H, W, C)`. Output: `(N, <model output dims>)`.
-/// Crops processed in chunks of ≤ `MAX_BINDINGS`; pre-allocated scratch buffers avoid hot-path allocation.
 pub struct BatchedHailoInferenceModel {
     inner: HailoInferenceModel,
     input_scratch: Vec<u8>,

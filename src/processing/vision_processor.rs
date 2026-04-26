@@ -28,8 +28,6 @@ pub struct HumanGuideWorldPoints {
 }
 
 /// Coordinates vision pipeline: depth extraction → VFH guiding → world projection.
-///
-/// `!Sync` — wraps `VfhGuider` in `RefCell`; callers sharing across threads must use `Mutex`.
 pub struct VisionProcessor {
     depth_analyzer: DepthFromPercentileAvg,
     guider: RefCell<VfhGuider>,
@@ -43,9 +41,6 @@ pub struct VisionProcessor {
 
 impl VisionProcessor {
     /// Build from schema and camera intrinsics/dimensions.
-    ///
-    /// # Panics
-    /// Panics if depth percentile bounds or guide smoothing are invalid.
     #[must_use]
     pub fn new(schema: &VisionProcessorSchema, intrinsics: Intrinsics, height: usize, width: usize) -> Self {
         let depth_analyzer = DepthFromPercentileAvg::new(

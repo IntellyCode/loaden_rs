@@ -33,9 +33,6 @@ impl PersonTrackMap {
     }
 
     /// Remove an association by track ID.
-    ///
-    /// # Panics
-    /// Panics if `track_id` is not present.
     pub fn remove_track(&mut self, track_id: i64) {
         let person_id = self.track_to_person.remove(&track_id).expect("track_id not in map");
         self.person_to_track.remove(&person_id);
@@ -43,9 +40,6 @@ impl PersonTrackMap {
     }
 
     /// Remove an association by person ID.
-    ///
-    /// # Panics
-    /// Panics if `person_id` is not present.
     pub fn remove_person(&mut self, person_id: i64) {
         let track_id = self.person_to_track.remove(&person_id).expect("person_id not in map");
         self.track_to_person.remove(&track_id);

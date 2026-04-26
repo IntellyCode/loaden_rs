@@ -83,9 +83,6 @@ impl VfhGuider {
     pub const CFUNC_PREV_W: f64 = 3.0;
 
     /// Build a `VfhGuider`, pre-allocating all buffers.
-    ///
-    /// # Panics
-    /// Panics if `bin_count < 7` or `guide_angle_smoothing` is not in `(0, 1]`.
     #[must_use]
     pub fn new(params: VfhGuiderParams, intrinsics: &Intrinsics, height: usize, width: usize) -> Self {
         let top_trim = (height as f64 * params.top_trim_percent) as usize;

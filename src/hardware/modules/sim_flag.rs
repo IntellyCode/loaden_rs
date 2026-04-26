@@ -1,6 +1,4 @@
-/// Returns `true` when the `SIMULATE` env-var is set to "1", "true", or "yes"
-/// (case-insensitive).  Callers that want a startup log should invoke this
-/// function explicitly and log the result themselves.
+/// Returns `true` when the `SIMULATE` env-var is set to "1", "true", or "yes".
 #[must_use]
 pub fn simulate() -> bool {
     std::env::var("SIMULATE")
@@ -9,15 +7,8 @@ pub fn simulate() -> bool {
 
 /// Returns the active simulation camera mode (`"sim"` or `"bag"`).
 ///
-/// Reads `SIM_CAMERA` once at startup via [`std::sync::OnceLock`].
-/// Defaults to `"sim"` when the env var is unset.
-/// Panics if the value is not one of `"sim"` or `"bag"` (mirrors Python's
-/// `assert SIM_CAMERA in ("bag", "sim")`).
-///
 /// # Panics
-/// - When called while [`simulate()`] is `false` (mirrors Python's
-///   `assert not SIMULATE or SIM_CAMERA in (...)`).
-/// - When `SIM_CAMERA` is set to a value other than `"sim"` or `"bag"`.
+/// Panics if `SIMULATE` is false or `SIM_CAMERA` is not `"sim"` or `"bag"`.
 #[must_use]
 pub fn sim_camera() -> &'static str {
     use std::sync::OnceLock;

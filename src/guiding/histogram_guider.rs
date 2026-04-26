@@ -65,8 +65,6 @@ impl HistogramGuider {
     }
 
     /// Update the depth histogram.
-    ///
-    /// Mirrors `np.add.reduceat(depth_trimmed, boundaries[:-1], axis=1).sum(axis=0)`.
     pub fn update_histogram(&mut self, depth_frame: &NumpyFrame, half_depth: f32) {
         let data = depth_frame.get_data();
         let row_end = self.intrinsics.height as usize - self.bottom_trim;
@@ -92,9 +90,6 @@ impl HistogramGuider {
     }
 
     /// Select the nearest empty guide bin around the straight path.
-    ///
-    /// Mirrors Python's `np.searchsorted(boundaries, x, "right") - 1` clamped to 0,
-    /// then `np.flatnonzero` + argmin with last-wins tie-break.
     pub fn update_min_bin(&mut self, x_human: i32) {
         let n_full = self.depth_bin_boundaries.len();
         let search_slice = self.depth_bin_boundaries.slice(s![1..n_full - 1]);

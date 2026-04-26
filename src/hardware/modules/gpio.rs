@@ -14,9 +14,6 @@ pub trait Pwm: Send + Sync {
 }
 
 /// GPIO controller abstraction.
-///
-/// `pwm` returns a `Box<dyn Pwm>` so real-hw impls can return an rppal PWM object while
-/// callers work through the trait uniformly.
 pub trait Gpio: Send + Sync {
     fn setmode(&self, mode: &str);
     fn setwarnings(&self, value: bool);
@@ -112,9 +109,6 @@ impl FakeGpio {
     pub fn cleaned(&self) -> Option<Vec<u32>> { self.inner.lock().unwrap().cleaned.clone() }
 
     /// Snapshot of all PWM channels created since the last [`reset_state`].
-    ///
-    /// # Panics
-    /// Panics if the inner mutex is poisoned.
     pub fn pwms_snapshot(&self) -> Vec<FakePwmSnapshot> {
         let g = self.inner.lock().unwrap();
         g.pwms.iter().zip(g.pwm_pins.iter()).map(|(arc, &(pin, freq))| {
@@ -124,9 +118,6 @@ impl FakeGpio {
     }
 
     /// Reset all recorded state.
-    ///
-    /// # Panics
-    /// Panics if the inner mutex is poisoned.
     pub fn reset_state(&self) { *self.inner.lock().unwrap() = FakeGpioInner::default(); }
 }
 

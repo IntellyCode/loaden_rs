@@ -56,9 +56,6 @@ impl<G: Gamepad> Controller<G> {
     ///
     /// # Errors
     /// Returns [`ControllerError::Unplugged`] if the gamepad is disconnected.
-    ///
-    /// # Panics
-    /// Panics if the gamepad mutex is poisoned.
     pub fn update(&mut self) -> Result<ControllerSignal, ControllerError> {
         let events = {
             let mut gp = self.gamepad.lock().unwrap();

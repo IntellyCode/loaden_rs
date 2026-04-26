@@ -1,7 +1,4 @@
 /// Microprocessor sensor — reads CPU load, temperature, and fan speed.
-///
-/// Uses `sysinfo`. `read()` returns `{"cpu": f64, "temp": f64, "fan": f64}`.
-/// Fan speed defaults to `0.0` on platforms without sysinfo support (e.g. macOS).
 use std::sync::Arc;
 
 use serde_json::{json, Value};

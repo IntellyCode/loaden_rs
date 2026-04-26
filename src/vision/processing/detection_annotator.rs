@@ -6,8 +6,6 @@ use imageproc::drawing::draw_hollow_rect_mut;
 use imageproc::rect::Rect;
 
 /// Draw tracked bounding boxes onto a frame.
-///
-/// Text labels are omitted: `imageproc::drawing::draw_text_mut` requires a bundled `.ttf` font.
 pub struct DetectionAnnotator {
     /// RGB colour for bounding-box lines.
     pub color: Rgb<u8>,
@@ -26,11 +24,6 @@ impl Default for DetectionAnnotator {
 
 impl DetectionAnnotator {
     /// Draw the bounding box for one track onto `frame`.
-    ///
-    /// `track` = `[y1, x1, y2, x2, track_id, ...]` in pixel coords.
-    ///
-    /// # Panics
-    /// Panics if `track.len() < 5`.
     pub fn process(&self, frame: &mut RgbImage, track: &[f32]) {
         assert!(track.len() >= 5, "track slice must have at least 5 elements");
         let (y1, x1, y2, x2) = (track[0] as i32, track[1] as i32, track[2] as i32, track[3] as i32);

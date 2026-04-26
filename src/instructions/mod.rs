@@ -38,9 +38,6 @@ impl InstructionQueue {
     }
 
     /// Enqueue; evicts oldest if full.
-    ///
-    /// # Panics
-    /// Panics if the mutex is poisoned.
     pub fn put(&self, item: Box<dyn BaseDriverInstruction>) {
         let mut g = self.inner.lock().expect("instruction queue mutex poisoned");
         if self.maxsize > 0 { while g.len() >= self.maxsize { g.pop_front(); } }
@@ -49,9 +46,6 @@ impl InstructionQueue {
     }
 
     /// Block until an item is available.
-    ///
-    /// # Panics
-    /// Panics if the mutex or condvar is poisoned.
     pub fn get_blocking(&self) -> Box<dyn BaseDriverInstruction> {
         let mut g = self.inner.lock().expect("instruction queue mutex poisoned");
         loop {
@@ -61,9 +55,6 @@ impl InstructionQueue {
     }
 
     /// Return next item immediately, or `None` if empty.
-    ///
-    /// # Panics
-    /// Panics if the mutex is poisoned.
     pub fn get_nowait(&self) -> Option<Box<dyn BaseDriverInstruction>> {
         self.inner.lock().expect("instruction queue mutex poisoned").pop_front()
     }

@@ -32,9 +32,6 @@ mod real {
 
     impl RpiVDevice {
         /// Open the single shared Hailo 8 VDevice with the round-robin scheduler.
-        ///
-        /// # Panics
-        /// Panics if HailoRT cannot allocate the VDevice.
         #[must_use]
         pub fn new() -> Self {
             let mut vdevice_params: hailo_vdevice_params_t = unsafe {
