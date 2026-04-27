@@ -13,6 +13,7 @@ use realsense_rust::{
     frame::{ColorFrame as RsColorFrame, DepthFrame as RsDepthFrame},
     kind::{Rs2DistortionModel, Rs2Format, Rs2ProductLine, Rs2StreamKind},
     pipeline::{ActivePipeline, InactivePipeline},
+    processing_blocks::align::Align,
 };
 
 use super::frame::{ColorFrame, DepthFrame};
@@ -22,6 +23,7 @@ use super::Camera;
 /// RealSense camera backed by `realsense-rust`.
 pub struct RealSenseCamera {
     pipeline: Mutex<Option<ActivePipeline>>,
+    align: Mutex<Option<Align>>,
     depth_intrinsics: Intrinsics,
     color_intrinsics: Intrinsics,
 }
@@ -42,6 +44,7 @@ impl RealSenseCamera {
         };
         Self {
             pipeline: Mutex::new(None),
+            align: Mutex::new(None),
             depth_intrinsics: dummy,
             color_intrinsics: dummy,
         }
@@ -85,18 +88,28 @@ impl Camera for RealSenseCamera {
         self.depth_intrinsics = map_intrinsics(&depth_stream.intrinsics().expect("depth intrinsics"));
         self.color_intrinsics = map_intrinsics(&color_stream.intrinsics().expect("color intrinsics"));
         *self.pipeline.lock().expect("pipeline mutex poisoned") = Some(active);
+        let align = Align::new(Rs2StreamKind::Color, 10).expect("Failed to create Align processing block");
+        *self.align.lock().expect("align mutex poisoned") = Some(align);
     }
 
-    /// Wait up to 5 000 ms for a (color, depth) frame pair. Panics if either frame is absent.
+    /// Wait up to 2 000 ms for a (color, depth) frame pair aligned to the colour viewport.
     fn read(&mut self) -> (ColorFrame, DepthFrame) {
         let mut guard = self.pipeline.lock().expect("pipeline mutex poisoned");
         let pipeline = guard.as_mut().expect("RealSenseCamera::read called before setup");
 
         let composite = pipeline
-            .wait(Some(Duration::from_millis(5000)))
+            .wait(Some(Duration::from_millis(2000)))
             .expect("RealSense pipeline timed out waiting for frames");
 
-        let mut color_frames: Vec<RsColorFrame> = composite.frames_of_type::<RsColorFrame>();
+        let mut align_guard = self.align.lock().expect("align mutex poisoned");
+        let aligned = if let Some(align) = align_guard.as_mut() {
+            align.queue(composite).expect("Align::queue failed");
+            align.wait(Duration::from_millis(100)).expect("Align::wait failed")
+        } else {
+            composite
+        };
+
+        let mut color_frames: Vec<RsColorFrame> = aligned.frames_of_type::<RsColorFrame>();
         let color_rs = color_frames.pop().expect("No color frame returned");
         let (h, w) = (color_rs.height(), color_rs.width());
 
@@ -106,7 +119,7 @@ impl Camera for RealSenseCamera {
         };
         let color_array = Array3::from_shape_vec((h, w, 3), color_buf).expect("color shape mismatch");
 
-        let mut depth_frames: Vec<RsDepthFrame> = composite.frames_of_type::<RsDepthFrame>();
+        let mut depth_frames: Vec<RsDepthFrame> = aligned.frames_of_type::<RsDepthFrame>();
         let depth_rs = depth_frames.pop().expect("No depth frame returned");
         let (dh, dw) = (depth_rs.height(), depth_rs.width());
 
@@ -128,6 +141,7 @@ impl Camera for RealSenseCamera {
     }
 
     fn close(&mut self) {
+        self.align.lock().expect("align mutex poisoned").take();
         if let Some(active) = self.pipeline.lock().expect("pipeline mutex poisoned").take() {
             let _ = active.stop();
         }
