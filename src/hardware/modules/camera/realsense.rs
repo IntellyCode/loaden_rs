@@ -10,7 +10,7 @@ use ndarray::{Array2, Array3};
 use realsense_rust::{
     config::Config,
     context::Context,
-    frame::{ColorFrame as RsColorFrame, DepthFrame as RsDepthFrame, PixelKind},
+    frame::{ColorFrame as RsColorFrame, DepthFrame as RsDepthFrame},
     kind::{Rs2DistortionModel, Rs2Format, Rs2ProductLine, Rs2StreamKind},
     pipeline::{ActivePipeline, InactivePipeline},
 };
@@ -100,30 +100,20 @@ impl Camera for RealSenseCamera {
         let color_rs = color_frames.pop().expect("No color frame returned");
         let (h, w) = (color_rs.height(), color_rs.width());
 
-        let color_buf: Vec<u8> = (0..h)
-            .flat_map(|row| (0..w).map(move |col| (row, col)))
-            .flat_map(|(row, col)| {
-                match color_rs.get(col, row).expect("color pixel index out of range") {
-                    PixelKind::Bgr8 { r, g, b } => [*r, *g, *b],
-                    _ => panic!("Unexpected pixel kind for color frame"),
-                }
-            })
-            .collect();
+        // SAFETY: color stream configured as Rgb8; buffer is h*w*3 contiguous bytes.
+        let color_buf: Vec<u8> = unsafe {
+            std::slice::from_raw_parts(color_rs.get_data() as *const u8, h * w * 3).to_vec()
+        };
         let color_array = Array3::from_shape_vec((h, w, 3), color_buf).expect("color shape mismatch");
 
         let mut depth_frames: Vec<RsDepthFrame> = composite.frames_of_type::<RsDepthFrame>();
         let depth_rs = depth_frames.pop().expect("No depth frame returned");
         let (dh, dw) = (depth_rs.height(), depth_rs.width());
 
-        let depth_buf: Vec<u16> = (0..dh)
-            .flat_map(|row| (0..dw).map(move |col| (row, col)))
-            .map(|(row, col)| {
-                match depth_rs.get(col, row).expect("depth pixel index out of range") {
-                    PixelKind::Z16 { depth } => *depth,
-                    _ => panic!("Unexpected pixel kind for depth frame (expected Z16)"),
-                }
-            })
-            .collect();
+        // SAFETY: depth stream configured as Z16; buffer is dh*dw contiguous u16 values.
+        let depth_buf: Vec<u16> = unsafe {
+            std::slice::from_raw_parts(depth_rs.get_data() as *const u16, dh * dw).to_vec()
+        };
         let depth_array = Array2::from_shape_vec((dh, dw), depth_buf).expect("depth shape mismatch");
 
         (ColorFrame::new(color_array), DepthFrame::new(depth_array))

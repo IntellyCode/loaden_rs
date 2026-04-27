@@ -20,7 +20,7 @@ impl DepthFromCenterWindow {
 }
 
 impl DepthAnalyzer for DepthFromCenterWindow {
-    fn extract_depth(&self, depth: &Array2<f32>, fp1: FramePoint, fp2: FramePoint) -> CameraPoint {
+    fn extract_depth(&self, depth: &Array2<u16>, fp1: FramePoint, fp2: FramePoint) -> CameraPoint {
         let center_x = i32::midpoint(fp1.x, fp2.x);
         let center_y = i32::midpoint(fp1.y, fp2.y);
         let width = f64::from(fp2.x - fp1.x + 1);
@@ -32,7 +32,7 @@ impl DepthAnalyzer for DepthFromCenterWindow {
         let x2 = (x1 as i32 + win_w - 1).min(fp2.x) as usize;
         let y2 = (y1 as i32 + win_h - 1).min(fp2.y) as usize;
         let window = depth.slice(ndarray::s![y1..=y2, x1..=x2]);
-        let valid: Vec<f64> = window.iter().copied().filter(|&v| v != 0.0).map(f64::from).collect();
+        let valid: Vec<f64> = window.iter().copied().filter(|&v| v != 0).map(f64::from).collect();
         let z = if valid.is_empty() { 0.0 }
                 else { valid.iter().sum::<f64>() / valid.len() as f64 / 1000.0 };
         CameraPoint { x: f64::from(center_x), y: f64::from(center_y), depth: z }
@@ -51,11 +51,11 @@ mod tests {
     fn test_depth_from_center_window_returns_mean_of_valid_center_pixels() {
         let center = DepthFromCenterWindow::new(0.5, 0.2);
         let depth = array![
-            [0.0_f32, 0.0, 0.0, 0.0, 0.0],
-            [0.0, 0.0, 0.0, 0.0, 0.0],
-            [0.0, 2000.0, 4000.0, 6000.0, 0.0],
-            [0.0, 0.0, 0.0, 0.0, 0.0],
-            [0.0, 0.0, 0.0, 0.0, 0.0],
+            [0u16, 0, 0, 0, 0],
+            [0, 0, 0, 0, 0],
+            [0, 2000, 4000, 6000, 0],
+            [0, 0, 0, 0, 0],
+            [0, 0, 0, 0, 0],
         ];
         assert_eq!(center.extract_depth(&depth, fp(0, 0), fp(4, 4)), cp(2.0, 2.0, 3.0));
     }
@@ -63,18 +63,18 @@ mod tests {
     #[test]
     fn test_depth_from_center_window_returns_zero_when_center_window_has_no_valid_depth() {
         let center = DepthFromCenterWindow::new(0.5, 0.2);
-        let zeros = Array2::<f32>::zeros((5, 5));
+        let zeros = Array2::<u16>::zeros((5, 5));
         assert_eq!(center.extract_depth(&zeros, fp(0, 0), fp(4, 4)), cp(2.0, 2.0, 0.0));
     }
 
     #[test]
     fn test_depth_from_center_window_ignored_from_original_depth() {
         let _ = array![
-            [0.0_f32, 1000.0, 2000.0, 3000.0, 4000.0],
-            [1000.0, 2000.0, 3000.0, 4000.0, 5000.0],
-            [2000.0, 3000.0, 4000.0, 5000.0, 6000.0],
-            [3000.0, 4000.0, 5000.0, 6000.0, 7000.0],
-            [4000.0, 5000.0, 6000.0, 7000.0, 8000.0],
+            [0u16, 1000, 2000, 3000, 4000],
+            [1000, 2000, 3000, 4000, 5000],
+            [2000, 3000, 4000, 5000, 6000],
+            [3000, 4000, 5000, 6000, 7000],
+            [4000, 5000, 6000, 7000, 8000],
         ];
     }
 }

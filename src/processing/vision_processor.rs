@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use crate::config::VisionProcessorSchema;
 use crate::core::{CameraPoint, FramePoint, GuidePoint, MovingEntity};
 use crate::guiding::{VfhGuider, VfhGuiderParams};
-use crate::hardware::{Intrinsics, NumpyFrame};
+use crate::hardware::{DepthFrame, Intrinsics};
 use crate::vision::processing::depth_analyzing::{DepthAnalyzer, DepthFromPercentileAvg};
 use crate::vision::projection::PointProjector;
 
@@ -61,21 +61,20 @@ impl VisionProcessor {
     }
 }
 
-impl DataProcessor<(&NumpyFrame, &ndarray::Array2<f32>), HashMap<i32, HumanGuideWorldPoints>>
+impl DataProcessor<(&DepthFrame, &ndarray::Array2<f32>), HashMap<i32, HumanGuideWorldPoints>>
     for VisionProcessor
 {
     /// Process one frame: extract depth per track, apply VFH, deproject to world space.
     #[allow(clippy::cast_possible_truncation)]
-    fn process(&self, payload: (&NumpyFrame, &ndarray::Array2<f32>)) -> HashMap<i32, HumanGuideWorldPoints> {
+    fn process(&self, payload: (&DepthFrame, &ndarray::Array2<f32>)) -> HashMap<i32, HumanGuideWorldPoints> {
         let (depth_frame, tracks) = payload;
-        let depth_data = depth_frame.get_data();
 
         tracks.outer_iter().map(|row| {
             let (y1, x1, y2, x2) = (row[0], row[1], row[2], row[3]);
             let person_id = row[4] as i32;
 
             let camera_point = self.depth_analyzer.extract_depth(
-                depth_data,
+                &depth_frame.data,
                 FramePoint { x: x1 as i32, y: y1 as i32 },
                 FramePoint { x: x2 as i32, y: y2 as i32 },
             );
@@ -145,7 +144,7 @@ mod tests {
     #[test]
     fn test_vision_processor_empty_tracks_returns_empty_map() {
         let processor = make_processor(&test_schema());
-        let depth_frame = NumpyFrame::new(ndarray::Array2::zeros((48, 64)));
+        let depth_frame = DepthFrame::new(ndarray::Array2::zeros((48, 64)));
         let tracks = ndarray::Array2::<f32>::zeros((0, 5));
         assert!(processor.process((&depth_frame, &tracks)).is_empty());
     }
@@ -155,7 +154,7 @@ mod tests {
         let mut schema = test_schema();
         schema.guider_fallback_depth_meters = 100.0;
         let processor = make_processor(&schema);
-        let depth_frame = NumpyFrame::new(ndarray::Array2::<f32>::from_elem((48, 64), 2000.0_f32));
+        let depth_frame = DepthFrame::new(ndarray::Array2::<u16>::from_elem((48, 64), 2000u16));
         let result = processor.process((&depth_frame, &single_track(10.0, 20.0, 30.0, 40.0, 1.0)));
         let pts = result[&1];
         assert!((pts.x_guide).abs() < 1e-9 && (pts.y_guide).abs() < 1e-9 && (pts.z_guide).abs() < 1e-9);
@@ -167,7 +166,7 @@ mod tests {
         let mut schema = test_schema();
         schema.guider_fallback_depth_meters = 0.1;
         let processor = make_processor(&schema);
-        let depth_frame = NumpyFrame::new(ndarray::Array2::<f32>::from_elem((48, 64), 2000.0_f32));
+        let depth_frame = DepthFrame::new(ndarray::Array2::<u16>::from_elem((48, 64), 2000u16));
         let result = processor.process((&depth_frame, &single_track(10.0, 20.0, 30.0, 40.0, 2.0)));
         let pts = result[&2];
         assert!(pts.x_guide.is_finite() && pts.z_guide.is_finite());
@@ -179,7 +178,7 @@ mod tests {
         let mut schema = test_schema();
         schema.guider_fallback_depth_meters = 0.1;
         let processor = make_processor(&schema);
-        let depth_frame = NumpyFrame::new(ndarray::Array2::<f32>::from_elem((48, 64), 1500.0_f32));
+        let depth_frame = DepthFrame::new(ndarray::Array2::<u16>::from_elem((48, 64), 1500u16));
         let mut tracks = ndarray::Array2::<f32>::zeros((2, 5));
         tracks[[0,0]] = 5.0; tracks[[0,1]] = 5.0; tracks[[0,2]] = 20.0; tracks[[0,3]] = 20.0; tracks[[0,4]] = 5.0;
         tracks[[1,0]] = 5.0; tracks[[1,1]] = 40.0; tracks[[1,2]] = 20.0; tracks[[1,3]] = 55.0; tracks[[1,4]] = 6.0;

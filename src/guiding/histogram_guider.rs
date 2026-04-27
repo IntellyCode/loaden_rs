@@ -9,7 +9,7 @@
 use ndarray::{Array1, s};
 
 use crate::core::{GuidePoint, MovingEntity};
-use crate::hardware::{Intrinsics, NumpyFrame};
+use crate::hardware::{DepthFrame, Intrinsics};
 
 use super::Guider;
 
@@ -64,9 +64,9 @@ impl HistogramGuider {
         }
     }
 
-    /// Update the depth histogram.
-    pub fn update_histogram(&mut self, depth_frame: &NumpyFrame, half_depth: f32) {
-        let data = depth_frame.get_data();
+    /// Update the depth histogram from a u16 depth frame (mm).
+    pub fn update_histogram(&mut self, depth_frame: &DepthFrame, half_depth_mm: f32) {
+        let data = &depth_frame.data;
         let row_end = self.intrinsics.height as usize - self.bottom_trim;
         let n_bins = self.params.depth_bins;
         let mut sums = Array1::<f32>::zeros(n_bins);
@@ -78,7 +78,10 @@ impl HistogramGuider {
                 let col_end = self.depth_bin_boundaries[bin + 1] as usize;
                 sums[bin] += row_view.slice(s![col_start..col_end])
                     .iter()
-                    .map(|&v| if v >= half_depth { 0.0 } else { half_depth - v })
+                    .map(|&v| {
+                        let vf = v as f32;
+                        if vf >= half_depth_mm { 0.0 } else { half_depth_mm - vf }
+                    })
                     .sum::<f32>();
             }
         }
@@ -116,16 +119,17 @@ impl HistogramGuider {
 }
 
 impl Guider for HistogramGuider {
-    fn point(&mut self, moving_entity: &MovingEntity, _x1: usize, _x2: usize, depth_frame: &NumpyFrame) -> GuidePoint {
-        let half_depth = moving_entity.point.depth as f32 / 2.0;
-        self.update_histogram(depth_frame, half_depth);
+    fn point(&mut self, moving_entity: &MovingEntity, _x1: usize, _x2: usize, depth_frame: &DepthFrame) -> GuidePoint {
+        // depth is in metres; convert to mm for comparison with u16 frame values.
+        let half_depth_mm = (moving_entity.point.depth * 500.0) as f32;
+        self.update_histogram(depth_frame, half_depth_mm);
         self.update_min_bin(moving_entity.point.x as i32);
         let bin = self.min_bin.unwrap_or(0);
         GuidePoint {
             point: crate::core::CameraPoint {
                 x: f64::from(self.depth_bin_boundaries[bin] + self.depth_bin_boundaries[bin + 1]) / 2.0,
                 y: f64::from(self.intrinsics.height) / 2.0,
-                depth: f64::from(half_depth),
+                depth: f64::from(half_depth_mm) / 1000.0,
             },
         }
     }
@@ -138,7 +142,7 @@ mod tests {
 
     use super::*;
     use crate::core::{CameraPoint, GuidePoint, MovingEntity};
-    use crate::hardware::{DistortionModel, Intrinsics, NumpyFrame};
+    use crate::hardware::{DepthFrame, DistortionModel, Intrinsics};
 
     fn default_params() -> HistogramGuiderParams {
         HistogramGuiderParams { depth_bins: 3, top_trim_percent: 0.0, bottom_trim_percent: 0.0, empty_bin_epsilon: 0.5 }
@@ -190,7 +194,8 @@ mod tests {
     fn test_point_returns_half_depth_and_center_y() {
         let intrinsics = fake_intrinsics(6, 4);
         let mut guider = HistogramGuider::new(default_params(), intrinsics);
-        let depth_frame = NumpyFrame::new(Array2::ones((4, 6)));
+        // depth=4.0 metres → half_depth_mm=2000mm
+        let depth_frame = DepthFrame::new(Array2::ones((4, 6)));
         let entity = MovingEntity { point: CameraPoint { x: 3.0, y: 2.0, depth: 4.0 }, track_id: 1 };
         let guide_point = guider.point(&entity, 0, 0, &depth_frame);
         assert_abs_diff_eq!(guide_point.point.depth, 2.0, epsilon = 1e-9);
@@ -206,9 +211,10 @@ mod tests {
         guider.bottom_trim = 0;
         guider.depth_bin_boundaries = array![0, 10, 20, 30];
         guider.bin_counts = array![100.0_f32, 100.0, 100.0];
-        let mut depth = Array2::<f32>::ones((10, 30));
-        depth.slice_mut(s![.., 10..20]).fill(2.0);
-        let depth_frame = NumpyFrame::new(depth);
+        let mut depth = Array2::<u16>::from_elem((10, 30), 1000u16);
+        depth.slice_mut(s![.., 10..20]).fill(2000u16);
+        let depth_frame = DepthFrame::new(depth);
+        // depth=4.0 metres → half_depth_mm=2000mm; pixels at 1000mm < 2000mm so contribute
         let entity = MovingEntity { point: CameraPoint { x: 15.0, y: 5.0, depth: 4.0 }, track_id: 2 };
         let guide_point = guider.point(&entity, 0, 0, &depth_frame);
         assert_eq!(guider.default_bin, Some(1));

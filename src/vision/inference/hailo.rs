@@ -253,13 +253,16 @@ impl InferenceModel for HailoInferenceModel {
     fn infer(&mut self, input: &Array<u8, IxDyn>) -> Result<Array<f32, IxDyn>, InferenceError> {
         if self.closed { return Err(InferenceError::Closed); }
 
-        let flat: Vec<u8> = input.iter().copied().collect();
-        if flat.len() != self.input_buffer.len() {
+        if input.len() != self.input_buffer.len() {
             return Err(InferenceError::InvalidShape(format!(
-                "expected {} bytes, got {}", self.input_buffer.len(), flat.len()
+                "expected {} bytes, got {}", self.input_buffer.len(), input.len()
             )));
         }
-        self.input_buffer.copy_from_slice(&flat);
+        if let Some(slice) = input.as_slice() {
+            self.input_buffer.copy_from_slice(slice);
+        } else {
+            for (d, &s) in self.input_buffer.iter_mut().zip(input.iter()) { *d = s; }
+        }
 
         // SAFETY: input_vstream is live; input_buffer sized to model input at construction.
         unsafe {

@@ -24,7 +24,7 @@ pub use ads::*;
 pub use analog_in::*;
 pub use board::*;
 pub use busio::*;
-pub use camera::{Camera, ColorFrame, DepthFrame, DistortionModel, FakeCamera, Intrinsics, NumpyFrame};
+pub use camera::{Camera, ColorFrame, DepthFrame, DistortionModel, FakeCamera, Intrinsics};
 #[cfg(feature = "simulate")]
 pub use camera::{make_simulate_camera, BagCamera};
 pub use gpio::*;

@@ -23,21 +23,21 @@ impl DepthFromPercentileAvg {
 }
 
 impl DepthAnalyzer for DepthFromPercentileAvg {
-    fn extract_depth(&self, depth: &Array2<f32>, fp1: FramePoint, fp2: FramePoint) -> CameraPoint {
+    fn extract_depth(&self, depth: &Array2<u16>, fp1: FramePoint, fp2: FramePoint) -> CameraPoint {
         let mid_x = i32::midpoint(fp1.x, fp2.x);
         let mid_y = i32::midpoint(fp1.y, fp2.y);
         let region = depth.slice(ndarray::s![
             fp1.y as usize..=fp2.y as usize,
             fp1.x as usize..=fp2.x as usize
         ]);
-        let mut non_zeros: Vec<f32> = region.iter().copied().filter(|&v| v != 0.0).collect();
+        let mut non_zeros: Vec<u16> = region.iter().copied().filter(|&v| v != 0).collect();
         let valid_count = non_zeros.len();
         if valid_count == 0 {
             return CameraPoint { x: f64::from(mid_x), y: f64::from(mid_y), depth: 0.0 };
         }
         let lower = (valid_count as f64 * self.min_percentage) as usize;
         let upper = ((valid_count as f64 * self.max_percentage) as usize).max(1);
-        non_zeros.sort_unstable_by(|a, b| a.partial_cmp(b).unwrap());
+        non_zeros.sort_unstable();
         let band = &non_zeros[lower..upper];
         let mean = band.iter().map(|&v| f64::from(v)).sum::<f64>() / band.len() as f64;
         CameraPoint { x: f64::from(mid_x), y: f64::from(mid_y), depth: mean / 1000.0 }
@@ -49,13 +49,13 @@ mod tests {
     use ndarray::array;
     use super::*;
 
-    fn depth() -> Array2<f32> {
+    fn depth() -> Array2<u16> {
         array![
-            [0.0, 1000.0, 2000.0, 3000.0, 4000.0],
-            [1000.0, 2000.0, 3000.0, 4000.0, 5000.0],
-            [2000.0, 3000.0, 4000.0, 5000.0, 6000.0],
-            [3000.0, 4000.0, 5000.0, 6000.0, 7000.0],
-            [4000.0, 5000.0, 6000.0, 7000.0, 8000.0],
+            [0u16, 1000, 2000, 3000, 4000],
+            [1000, 2000, 3000, 4000, 5000],
+            [2000, 3000, 4000, 5000, 6000],
+            [3000, 4000, 5000, 6000, 7000],
+            [4000, 5000, 6000, 7000, 8000],
         ]
     }
     fn fp(x: i32, y: i32) -> FramePoint { FramePoint { x, y } }
@@ -82,8 +82,8 @@ mod tests {
     #[test]
     fn test_depth_from_min_avg_returns_selected_percentile_band_average() {
         let d = array![
-            [1000.0_f32, 2000.0, 3000.0, 4000.0, 5000.0],
-            [6000.0, 7000.0, 8000.0, 9000.0, 10000.0],
+            [1000u16, 2000, 3000, 4000, 5000],
+            [6000, 7000, 8000, 9000, 10000],
         ];
         let minavg = DepthFromPercentileAvg::new(0.1, 0.3).unwrap();
         assert_eq!(minavg.extract_depth(&d, fp(0, 0), fp(4, 1)), cp(2.0, 0.0, 2.5));

@@ -9,7 +9,7 @@ use super::depth_analyzer::DepthAnalyzer;
 pub struct DepthFromMidPoint;
 
 impl DepthAnalyzer for DepthFromMidPoint {
-    fn extract_depth(&self, depth: &Array2<f32>, fp1: FramePoint, fp2: FramePoint) -> CameraPoint {
+    fn extract_depth(&self, depth: &Array2<u16>, fp1: FramePoint, fp2: FramePoint) -> CameraPoint {
         let mid_y = i32::midpoint(fp1.y, fp2.y) as usize;
         let mid_x = i32::midpoint(fp1.x, fp2.x) as usize;
         CameraPoint { x: mid_x as f64, y: mid_y as f64, depth: f64::from(depth[[mid_y, mid_x]]) / 1000.0 }
@@ -21,13 +21,13 @@ mod tests {
     use ndarray::array;
     use super::*;
 
-    fn depth() -> Array2<f32> {
+    fn depth() -> Array2<u16> {
         array![
-            [0.0, 1000.0, 2000.0, 3000.0, 4000.0],
-            [1000.0, 2000.0, 3000.0, 4000.0, 5000.0],
-            [2000.0, 3000.0, 4000.0, 5000.0, 6000.0],
-            [3000.0, 4000.0, 5000.0, 6000.0, 7000.0],
-            [4000.0, 5000.0, 6000.0, 7000.0, 8000.0],
+            [0u16, 1000, 2000, 3000, 4000],
+            [1000, 2000, 3000, 4000, 5000],
+            [2000, 3000, 4000, 5000, 6000],
+            [3000, 4000, 5000, 6000, 7000],
+            [4000, 5000, 6000, 7000, 8000],
         ]
     }
     fn fp(x: i32, y: i32) -> FramePoint { FramePoint { x, y } }
