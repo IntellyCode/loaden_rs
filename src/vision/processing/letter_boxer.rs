@@ -1,7 +1,9 @@
 //! Letterboxing for fixed-size model input; all u32/f32 casts are safe within ≤4K frame bounds.
 #![allow(clippy::cast_possible_truncation, clippy::cast_precision_loss, clippy::cast_sign_loss)]
 
-use image::{RgbImage, imageops};
+use fast_image_resize::images::{Image as FirImage, ImageRef};
+use fast_image_resize::{FilterType as FirFilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
+use image::RgbImage;
 use ndarray::Array2;
 
 /// Letterbox an image to a fixed target size with top-left alignment.
@@ -12,6 +14,7 @@ pub struct LetterBoxer {
     new_w: u32,
     new_h: u32,
     canvas: RgbImage,
+    resizer: Resizer,
 }
 
 impl LetterBoxer {
@@ -29,6 +32,7 @@ impl LetterBoxer {
             new_w: (iw as f32 * scale) as u32,
             new_h: (ih as f32 * scale) as u32,
             canvas,
+            resizer: Resizer::new(),
         }
     }
 
@@ -41,7 +45,17 @@ impl LetterBoxer {
         let scaled: &RgbImage = if identity {
             image
         } else {
-            owned = imageops::resize(image, self.new_w, self.new_h, imageops::FilterType::Triangle);
+            let src = ImageRef::new(image.width(), image.height(), image.as_raw(), PixelType::U8x3)
+                .expect("fir src");
+            let mut dst = FirImage::new(self.new_w, self.new_h, PixelType::U8x3);
+            self.resizer
+                .resize(
+                    &src,
+                    &mut dst,
+                    &ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FirFilterType::Bilinear)),
+                )
+                .expect("fir resize");
+            owned = RgbImage::from_raw(self.new_w, self.new_h, dst.into_vec()).expect("fir into_raw");
             &owned
         };
         if self.new_w == self.target_w && self.new_h == self.target_h {
