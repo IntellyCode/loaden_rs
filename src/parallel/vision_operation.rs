@@ -146,21 +146,21 @@ impl VisionOperation {
         let t_tracking = Instant::now();
         self.profile.record("tracking", t_tracking.duration_since(t_arrays).as_secs_f64());
 
-        let reid_tracks = if tracks.nrows() > 0 {
-            let (person_ids, _depths) = p.reid.assign(&rgb_image, &tracks, &depth_arc.data);
+        let (reid_tracks, smoothed_depths) = if tracks.nrows() > 0 {
+            let (person_ids, depths) = p.reid.assign(&rgb_image, &tracks, &depth_arc.data);
             let mut rt = tracks;
             for (i, pid) in person_ids.iter().enumerate() {
                 rt[[i, 4]] = *pid as f32;
             }
-            rt
+            (rt, depths)
         } else {
-            tracks
+            (tracks, vec![])
         };
         let t_reid = Instant::now();
         self.profile.record("reid",  t_reid.duration_since(t_tracking).as_secs_f64());
         self.profile.record("total", t_reid.duration_since(t0).as_secs_f64());
 
-        self.context.write(run_vision_processor(&p.vision_processor, depth_arc, &reid_tracks));
+        self.context.write(run_vision_processor(&p.vision_processor, depth_arc, &reid_tracks, &smoothed_depths));
         if let Some(rec) = &mut self.recording { rec.write(&rgb_image); }
         debug!(n_tracks = reid_tracks.nrows(), "VisionOperation: frame processed");
 
@@ -169,8 +169,10 @@ impl VisionOperation {
 }
 
 /// Run VisionProcessor with ByteTrack-native `[x1,y1,x2,y2,id]` column order; no reorder copy.
-fn run_vision_processor(vp: &VisionProcessor, depth_frame: Arc<crate::hardware::camera::DepthFrame>, tracks: &Array2<f32>) -> VisionSnapshot {
-    vp.process((depth_frame, tracks))
+/// `smoothed_depths` are the per-track depths (metres) produced by `ReIdAssigner` (histogram
+/// modal-bin algorithm + 10-frame per-person median), matching Python `reid_tracks[:, 7]`.
+fn run_vision_processor(vp: &VisionProcessor, depth_frame: Arc<crate::hardware::camera::DepthFrame>, tracks: &Array2<f32>, smoothed_depths: &[f32]) -> VisionSnapshot {
+    vp.process((depth_frame, tracks, smoothed_depths))
 }
 
 impl Default for VisionOperation {
