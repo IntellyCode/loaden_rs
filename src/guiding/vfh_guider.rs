@@ -166,7 +166,7 @@ impl VfhGuider {
         let h = self.intrinsics.height as usize;
         let (row_start, row_end) = (self.top_trim, h - self.bottom_trim);
 
-        let depth_trimmed = depth_frame.data.slice(s![row_start..row_end, ..]).to_owned();
+        let depth_trimmed_view = depth_frame.data.slice(s![row_start..row_end, ..]);
 
         let left_col = x1.min(x2);
         let right_col = x1.max(x2).min(self.width.saturating_sub(1));
@@ -174,7 +174,7 @@ impl VfhGuider {
         let goal_depth_mm = (moving_entity.point.depth * 1000.0) as f32;
 
         let (min_avg, _max_avg, spread) = vfh_histogram_kernel(
-            &depth_trimmed.view(),
+            &depth_trimmed_view,
             &self.horizontal_angles_lookup.view(),
             &self.wcosxcosy_lookup.view(),
             &mut self.valid_pixel_mask.view_mut(),
