@@ -22,6 +22,7 @@ name = "hw_probe"
 path = "src/bin/hw_probe.rs"
 
 [dependencies]
+bytemuck = "1"
 ctrlc = "3.4"
 fast_image_resize = "6"
 image = "0.25"
