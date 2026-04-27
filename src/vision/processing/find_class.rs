@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 
-use ndarray::Array2;
+use ndarray::{Array2, ArrayView2};
 
 use crate::processing::DataProcessor;
 
@@ -18,7 +18,7 @@ impl FindClass {
     }
 
     /// Filter a single pre-extracted class detection matrix by confidence.
-    pub fn process_class(&self, class_dets: &Array2<f32>) -> Array2<f32> {
+    pub fn process_class(&self, class_dets: ArrayView2<f32>) -> Array2<f32> {
         let min_conf = self.min_conf;
         let ncols = class_dets.ncols();
         if ncols == 0 || class_dets.nrows() == 0 { return Array2::zeros((0, ncols)); }
@@ -32,12 +32,12 @@ impl FindClass {
             }
         }
         if count == 0 { Array2::zeros((0, ncols)) }
-        else { Array2::from_shape_vec((count, ncols), scratch.clone()).expect("shape is consistent by construction") }
+        else { Array2::from_shape_vec((count, ncols), scratch.drain(..).collect()).expect("shape is consistent by construction") }
     }
 }
 
 impl DataProcessor<&[Array2<f32>], Array2<f32>> for FindClass {
     fn process(&self, res: &[Array2<f32>]) -> Array2<f32> {
-        self.process_class(&res[self.class_id])
+        self.process_class(res[self.class_id].view())
     }
 }
