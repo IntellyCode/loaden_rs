@@ -25,6 +25,19 @@ pub trait InferenceModel {
     /// Returns [`InferenceError`] if inference fails or the model has been closed.
     fn infer(&mut self, input: &Array<u8, IxDyn>) -> Result<Array<f32, IxDyn>, InferenceError>;
 
+    /// Run inference on a raw byte slice, bypassing any intermediate `Array` wrapper.
+    ///
+    /// The default implementation wraps `input` into an `Array` and delegates to `infer`.
+    /// Hailo and other hardware implementations override this to skip the copy.
+    ///
+    /// # Errors
+    /// Returns [`InferenceError`] if inference fails or the model has been closed.
+    fn infer_bytes(&mut self, input: &[u8], input_shape: &[usize]) -> Result<Array<f32, IxDyn>, InferenceError> {
+        let arr = Array::from_shape_vec(IxDyn(input_shape), input.to_vec())
+            .map_err(|e| InferenceError::InvalidShape(e.to_string()))?;
+        self.infer(&arr)
+    }
+
     /// Release model resources. Subsequent `infer` calls return `Err(InferenceError::Closed)`.
     fn close(&mut self);
 }
