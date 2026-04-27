@@ -1,6 +1,8 @@
 //! Modal-depth estimator: depth of the most-populous histogram bin.
 #![allow(clippy::cast_possible_truncation, clippy::cast_precision_loss, clippy::cast_sign_loss)]
 
+use std::cell::RefCell;
+
 use ndarray::Array2;
 use crate::core::{CameraPoint, FramePoint};
 use super::depth_analyzer::DepthAnalyzer;
@@ -8,12 +10,16 @@ use super::depth_analyzer::DepthAnalyzer;
 /// Returns the mean depth of the most-populous bin in a fixed-width histogram over non-zero pixels.
 pub struct DepthFromHistogram {
     pixel_range: u16,
+    /// Reusable scratch buffer for valid pixels; avoids per-call allocation.
+    scratch: RefCell<Vec<u16>>,
 }
 
 impl DepthFromHistogram {
     /// Create an estimator whose bin width is `pixel_range` depth units (millimetres).
     #[must_use]
-    pub fn new(pixel_range: u16) -> Self { Self { pixel_range } }
+    pub fn new(pixel_range: u16) -> Self {
+        Self { pixel_range, scratch: RefCell::new(Vec::new()) }
+    }
 }
 
 impl DepthAnalyzer for DepthFromHistogram {
@@ -29,33 +35,46 @@ impl DepthAnalyzer for DepthFromHistogram {
         let mid_y = i32::midpoint(y1, y2);
 
         let region = depth.slice(ndarray::s![y1 as usize..=y2 as usize, x1 as usize..=x2 as usize]);
-        let valid: Vec<u16> = region.iter().copied().filter(|&v| v != 0).collect();
-        if valid.is_empty() {
+
+        // Pass 1: collect non-zero pixels while tracking min/max in a single scan.
+        let mut scratch = self.scratch.borrow_mut();
+        scratch.clear();
+        let mut min_val = u16::MAX;
+        let mut max_val = u16::MIN;
+        for &v in region.iter() {
+            if v != 0 {
+                if v < min_val { min_val = v; }
+                if v > max_val { max_val = v; }
+                scratch.push(v);
+            }
+        }
+        if scratch.is_empty() {
             return CameraPoint { x: f64::from(mid_x), y: f64::from(mid_y), depth: 0.0 };
         }
 
-        let min_val = *valid.iter().min().unwrap();
-        let max_val = *valid.iter().max().unwrap();
         let bin_width = self.pixel_range.max(1);
-
         let num_bins = ((max_val - min_val) / bin_width + 1) as usize;
         let mut hist: Vec<usize> = vec![0usize; num_bins];
-        for &v in &valid {
+        for &v in scratch.iter() {
             let bin = ((v - min_val) / bin_width) as usize;
             hist[bin.min(num_bins - 1)] += 1;
         }
 
         let dominant_idx = hist.iter().enumerate().max_by_key(|&(_, &c)| c).map(|(i, _)| i).unwrap_or(0);
 
+        // Pass 2: accumulate mean of dominant bin directly from the scratch vec.
         let lo = min_val + dominant_idx as u16 * bin_width;
         let hi = lo + bin_width;
-        let dominant_pixels: Vec<f64> = valid.iter()
-            .copied()
-            .filter(|&v| v >= lo && v < hi)
-            .map(f64::from)
-            .collect();
+        let mut sum = 0.0f64;
+        let mut count = 0usize;
+        for &v in scratch.iter() {
+            if v >= lo && v < hi {
+                sum += f64::from(v);
+                count += 1;
+            }
+        }
 
-        let mean = dominant_pixels.iter().sum::<f64>() / dominant_pixels.len() as f64;
+        let mean = sum / count as f64;
         CameraPoint { x: f64::from(mid_x), y: f64::from(mid_y), depth: mean / 1000.0 }
     }
 }
