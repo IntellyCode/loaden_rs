@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::fmt::Write as FmtWrite;
 use std::io::Write as IoWrite;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crossterm::{cursor, execute, terminal};
@@ -14,6 +15,10 @@ use tracing_subscriber::fmt;
 use tracing_subscriber::layer::Context;
 use tracing_subscriber::prelude::*;
 use tracing_subscriber::Layer;
+
+/// Set to `true` when tabular mode is active; guards `tab()` and `var()` to avoid
+/// per-frame tracing dispatch overhead when the `TabularLayer` is not installed.
+static TABULAR_ENABLED: AtomicBool = AtomicBool::new(false);
 
 /// Initialise the global tracing subscriber.
 ///
@@ -37,6 +42,7 @@ pub fn setup_logging(
     let registry = tracing_subscriber::registry();
 
     if mode == Some("tabular") {
+        TABULAR_ENABLED.store(true, Ordering::Relaxed);
         let table_state = Arc::new(Mutex::new(BTreeMap::<String, String>::new()));
         let tabular_layer = TabularLayer::new(Arc::clone(&table_state));
         start_table_renderer(table_state);
@@ -74,12 +80,23 @@ pub fn reconfigure_from_config(config: &crate::config::Config) {
 }
 
 /// Emit a structured INFO record for a tabular key/value update.
+///
+/// Early-returns when tabular mode is not active, avoiding any tracing dispatch
+/// and the associated allocations.
 pub fn tab(key: &str, value: &str) {
+    if !TABULAR_ENABLED.load(Ordering::Relaxed) {
+        return;
+    }
     tracing::info!(key = key, value = value, kind = "tab");
 }
 
 /// Emit a structured INFO record for a variable snapshot.
+///
+/// Early-returns when tabular mode is not active.
 pub fn var(name: &str, value: &str) {
+    if !TABULAR_ENABLED.load(Ordering::Relaxed) {
+        return;
+    }
     tracing::info!(name = name, value = value, kind = "var");
 }
 
@@ -152,31 +169,38 @@ where
 }
 
 /// Spawn a background thread that re-renders the table to stdout every 100 ms.
+///
+/// Renders directly into a reused `String` buffer while holding the lock, then
+/// drops the lock before flushing to stdout.  This avoids the per-tick
+/// `Vec<(String, String)>` allocation that previously cloned every key/value.
 fn start_table_renderer(table: TableState) {
     std::thread::spawn(move || {
         let mut stdout = std::io::stdout();
+        let mut out = String::with_capacity(2048);
         loop {
             std::thread::sleep(std::time::Duration::from_millis(100));
-            let rows: Vec<(String, String)> = table
-                .lock()
-                .map(|g| g.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
-                .unwrap_or_default();
-            if rows.is_empty() {
-                continue;
+            out.clear();
+            {
+                let Ok(g) = table.lock() else { continue };
+                if g.is_empty() {
+                    continue;
+                }
+                let key_width = g.keys().map(String::len).max().unwrap_or(3).max(3);
+                let val_width = g.values().map(String::len).max().unwrap_or(5).max(5);
+                let kw = key_width + 2;
+                let vw = val_width + 2;
+                let _ = writeln!(out, "+{:-<kw$}+{:-<vw$}+", "", "", kw = kw, vw = vw);
+                let _ = writeln!(out, "| {:<key_width$} | {:<val_width$} |", "Key", "Value");
+                let _ = writeln!(out, "+{:-<kw$}+{:-<vw$}+", "", "", kw = kw, vw = vw);
+                for (k, v) in g.iter() {
+                    let _ = writeln!(out, "| {k:<key_width$} | {v:<val_width$} |");
+                }
+                let _ = writeln!(out, "+{:-<kw$}+{:-<vw$}+", "", "", kw = kw, vw = vw);
+                // lock released here at end of block
             }
-            let key_width = rows.iter().map(|(k, _)| k.len()).max().unwrap_or(3).max(3);
-            let val_width = rows.iter().map(|(_, v)| v.len()).max().unwrap_or(5).max(5);
             let _ = execute!(stdout, cursor::MoveTo(0, 0));
             let _ = execute!(stdout, terminal::Clear(terminal::ClearType::FromCursorDown));
-            let border = format!("+{:-<kw$}+{:-<vw$}+", "", "", kw = key_width + 2, vw = val_width + 2);
-            let header = format!("| {:<kw$} | {:<vw$} |", "Key", "Value", kw = key_width, vw = val_width);
-            let _ = writeln!(stdout, "{border}");
-            let _ = writeln!(stdout, "{header}");
-            let _ = writeln!(stdout, "{border}");
-            for (k, v) in &rows {
-                let _ = writeln!(stdout, "| {k:<kw$} | {v:<vw$} |", kw = key_width, vw = val_width);
-            }
-            let _ = writeln!(stdout, "{border}");
+            let _ = stdout.write_all(out.as_bytes());
             let _ = stdout.flush();
         }
     });
