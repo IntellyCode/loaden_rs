@@ -12,10 +12,8 @@ use crate::planning::Intent;
 #[derive(Debug, Error)]
 pub enum ExecutorError {
     /// Intent references an operation not registered in capabilities.
-    #[error(
-        "Intent includes operations that are not available in the runtime capabilities: {0:?}"
-    )]
-    UnknownOperation(Vec<String>),
+    #[error("Intent includes operations that are not available in the runtime capabilities: {0:?}")]
+    UnknownOperation(String),
 }
 
 /// Dispatches a planning step by routing each instruction to its operation.
@@ -37,13 +35,8 @@ impl Executor {
     /// # Errors
     /// Returns [`ExecutorError::UnknownOperation`] if the intent references an unknown ID.
     pub fn execute(&self, intent: Intent) -> Result<(), ExecutorError> {
-        let unknown: Vec<String> = intent
-            .keys()
-            .filter(|k| !self.keys.contains(*k))
-            .cloned()
-            .collect();
-        if !unknown.is_empty() {
-            return Err(ExecutorError::UnknownOperation(unknown));
+        if let Some(k) = intent.keys().find(|k| !self.keys.contains(*k)) {
+            return Err(ExecutorError::UnknownOperation(k.clone()));
         }
         for (key, instructions) in intent {
             if let Some(op) = self.capabilities.get(&key) {
