@@ -1,4 +1,4 @@
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use thiserror::Error;
 
 /// Error returned when `read()` is called before any `write()`.
@@ -7,7 +7,7 @@ use thiserror::Error;
 pub struct EmptyContextError;
 
 struct InnerState<T> {
-    buffers: [Option<T>; 2],
+    buffers: [Option<Arc<T>>; 2],
     read_index: usize,
     write_index: usize,
     empty: bool,
@@ -24,7 +24,7 @@ pub struct Context<T> {
     inner: Mutex<InnerState<T>>,
 }
 
-impl<T: Clone> Context<T> {
+impl<T> Context<T> {
     #[must_use]
     pub fn new() -> Self {
         Self { inner: Mutex::new(InnerState::new()) }
@@ -35,29 +35,30 @@ impl<T: Clone> Context<T> {
         let mut state = self.inner.lock().expect("Context mutex poisoned");
         state.empty = false;
         let wi = state.write_index;
-        state.buffers[wi] = Some(data);
+        state.buffers[wi] = Some(Arc::new(data));
         let old_read = state.read_index;
         state.read_index = state.write_index;
         state.write_index = old_read;
     }
 
-    /// Return a clone of the current readable snapshot.
+    /// Return an `Arc` pointing at the current readable snapshot (atomic clone, not `T::clone`).
     ///
     /// # Errors
     /// Returns [`EmptyContextError`] if no value has been written yet.
-    pub fn read(&self) -> Result<T, EmptyContextError> {
+    pub fn read(&self) -> Result<Arc<T>, EmptyContextError> {
         let state = self.inner.lock().expect("Context mutex poisoned");
         if state.empty {
             return Err(EmptyContextError);
         }
-        Ok(state.buffers[state.read_index]
-            .as_ref()
-            .expect("read_index slot empty despite empty=false")
-            .clone())
+        Ok(Arc::clone(
+            state.buffers[state.read_index]
+                .as_ref()
+                .expect("read_index slot empty despite empty=false"),
+        ))
     }
 }
 
-impl<T: Clone> Default for Context<T> {
+impl<T> Default for Context<T> {
     fn default() -> Self { Self::new() }
 }
 
@@ -69,7 +70,7 @@ mod tests {
     fn test_write_then_read_returns_latest_data() {
         let ctx: Context<String> = Context::new();
         ctx.write("value".to_string());
-        assert_eq!(ctx.read().unwrap(), "value");
+        assert_eq!(*ctx.read().unwrap(), "value");
     }
 
     #[test]
@@ -83,14 +84,14 @@ mod tests {
         let ctx: Context<String> = Context::new();
         ctx.write("first".to_string());
         ctx.write("second".to_string());
-        assert_eq!(ctx.read().unwrap(), "second");
+        assert_eq!(*ctx.read().unwrap(), "second");
     }
 
     #[test]
     fn test_read_is_stable_between_writes() {
         let ctx: Context<String> = Context::new();
         ctx.write("snapshot".to_string());
-        assert_eq!(ctx.read().unwrap(), "snapshot");
-        assert_eq!(ctx.read().unwrap(), "snapshot");
+        assert_eq!(*ctx.read().unwrap(), "snapshot");
+        assert_eq!(*ctx.read().unwrap(), "snapshot");
     }
 }
