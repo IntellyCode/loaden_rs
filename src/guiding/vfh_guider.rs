@@ -348,4 +348,75 @@ mod tests {
         // Depths should differ (half_goal_depth = depth / 2).
         assert!((gp_near.point.depth - gp_far.point.depth).abs() > 1e-9);
     }
+
+    /// T9: Obstacle on the left half of the depth frame steers guide angle to the right.
+    #[test]
+    fn test_vfh_guider_left_obstacle_steers_right() {
+        let (width, height): (u32, u32) = (64, 48);
+        let mut depth = Array2::<u16>::from_elem((height as usize, width as usize), 3000u16);
+        // Left half: very close obstacle (300 mm).
+        for row in 0..height as usize {
+            for col in 0..32 {
+                depth[(row, col)] = 300;
+            }
+        }
+        let frame = DepthFrame::new(depth);
+        // Person bbox centred at the frame centre.
+        let entity = MovingEntity {
+            point: CameraPoint { x: f64::from(width) / 2.0, y: f64::from(height) / 2.0, depth: 2.5 },
+            track_id: 1,
+        };
+        let mut guider = make_guider(width, height);
+        let gp = guider.point(&entity, 28, 36, &frame);
+        // With the left half blocked the guide point must be right of centre.
+        assert!(
+            gp.point.x > f64::from(width) / 2.0,
+            "guide point x ({:.2}) should be right-of-centre ({}) when left half is blocked",
+            gp.point.x, width / 2
+        );
+    }
+
+    /// T10: Valid-pixel mask adapts to goal depth — pixels near person are masked when goal is far.
+    #[test]
+    fn test_vfh_guider_mask_semantics_goal_depth_gates_person_pixels() {
+        // Depth frame: uniform 1500 mm everywhere.
+        // Call 1: goal_depth = 1.0 m → mask_threshold = 700 mm; 1500 > 700 → person column MASKED
+        //         (pixels inside bbox are treated as human, filtered out).
+        // Call 2: goal_depth = 0.4 m → mask_threshold = 100 mm; 1500 > 100 → person column MASKED.
+        // So we instead test the complement case:
+        //   goal_depth = 0.35 m → mask_threshold = 0.35*1000-300 = 50 mm; pixels at 1500 are NOT masked.
+        //   goal_depth = 2.0  m → mask_threshold = 1700 mm; pixels at 1500 < 1700 are NOT masked either.
+        //
+        // The correct distinction:
+        //   depth_frame=1500, goal=2.5 (threshold=2200): 1500 < 2200 → NOT masked (valid).
+        //   depth_frame=1500, goal=1.0 (threshold=700):  1500 > 700  → IS masked (invalid).
+        let (width, height): (u32, u32) = (64, 48);
+        let frame = DepthFrame::new(Array2::<u16>::from_elem((height as usize, width as usize), 1500u16));
+        let bbox_col = 32_usize; // centre column — inside our [28..36] bbox.
+
+        // Case A: goal deep (2.5 m) → mask_threshold = 2200 mm; pixel at 1500 mm is NOT masked.
+        let entity_far = MovingEntity {
+            point: CameraPoint { x: f64::from(width) / 2.0, y: f64::from(height) / 2.0, depth: 2.5 },
+            track_id: 1,
+        };
+        let mut g_far = make_guider(width, height);
+        g_far.point(&entity_far, 28, 36, &frame);
+        // Pixel inside bbox should be masked (human column at depth 1500 < threshold 2200 is NOT masked).
+        let row = height as usize / 2 - g_far.top_trim; // row in trimmed coords
+        let mask_far = g_far.valid_pixel_mask[(row, bbox_col)];
+
+        // Case B: goal shallow (1.0 m) → mask_threshold = 700 mm; pixel at 1500 mm IS masked (> 700).
+        let entity_near = MovingEntity {
+            point: CameraPoint { x: f64::from(width) / 2.0, y: f64::from(height) / 2.0, depth: 1.0 },
+            track_id: 1,
+        };
+        let mut g_near = make_guider(width, height);
+        g_near.point(&entity_near, 28, 36, &frame);
+        let mask_near = g_near.valid_pixel_mask[(row, bbox_col)];
+
+        // Far goal: 1500 < 2200 → pixel is NOT masked (valid=true).
+        assert!(mask_far, "bbox pixel at 1500 mm with goal 2.5 m (threshold 2200) must be valid (not masked)");
+        // Near goal: 1500 > 700 → pixel IS masked (valid=false for that human column).
+        assert!(!mask_near, "bbox pixel at 1500 mm with goal 1.0 m (threshold 700) must be masked");
+    }
 }

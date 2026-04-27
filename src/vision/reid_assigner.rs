@@ -246,6 +246,45 @@ impl ReIdAssigner {
             .collect()
     }
 
+    /// Expose for tests: run depth median smoothing on explicit (id, depth) pairs.
+    #[cfg(test)]
+    pub(super) fn smooth_depths_for_test(&mut self, person_ids: &[i64], depths: &[f32]) -> Vec<f32> {
+        self.smooth_depths(person_ids, depths)
+    }
+
+    /// Expose for tests: compute quality mask from a raw tracks matrix.
+    #[cfg(test)]
+    pub(super) fn quality_mask_for_test(&self, tracks: &ndarray::Array2<f32>, h: u32, w: u32) -> Vec<bool> {
+        self.compute_quality_mask(tracks, h, w)
+    }
+
+    /// Build a minimal `ReIdAssigner` for unit tests (no model, custom thresholds).
+    #[cfg(test)]
+    pub(super) fn new_for_test(
+        min_update_confidence: f32,
+        min_update_area_ratio: f32,
+        min_update_long_side_ratio: f32,
+        min_update_aspect_ratio: f32,
+    ) -> Self {
+        Self {
+            osnet: None,
+            reid_preprocessor: ReIDPreprocessor::new(),
+            gallery: IdentityGallery::new(0.5, 0.5, 512),
+            active_tracks: PersonTrackMap::new(),
+            depth_analyzer: DepthFromHistogram::new(50),
+            depth_history: HashMap::new(),
+            depth_sort_scratch: Vec::with_capacity(DEPTH_SMOOTHING_WINDOW),
+            frame_index: 0,
+            reid_refresh_interval: 5,
+            reid_range_meters: 2.0,
+            min_update_confidence,
+            min_update_area_ratio,
+            min_update_long_side_ratio,
+            min_update_aspect_ratio,
+            embedding_dim: 512,
+        }
+    }
+
     fn smooth_depths(&mut self, person_ids: &[i64], depths: &[f32]) -> Vec<f32> {
         let mut smoothed = depths.to_vec();
         for (i, &pid) in person_ids.iter().enumerate() {
@@ -280,5 +319,85 @@ impl ReIdAssigner {
             };
         }
         smoothed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// T5: Median smoothing is robust to a single outlier spike in the depth window.
+    #[test]
+    fn test_smooth_depths_median_robust_to_spike() {
+        let mut assigner = ReIdAssigner::new_for_test(0.6, 0.015, 0.2, 1.2);
+        // Feed 9 frames at 2.0 m, then 1 spike at 8.0 m (10 values total = full window).
+        let pid = 1_i64;
+        for _ in 0..9 {
+            assigner.smooth_depths_for_test(&[pid], &[2.0_f32]);
+        }
+        let result = assigner.smooth_depths_for_test(&[pid], &[8.0_f32]);
+        // Median of [2.0 ×9, 8.0 ×1] = 2.0 (10 values; even-count average of 5th and 6th = (2.0+2.0)/2).
+        assert!(
+            (result[0] - 2.0_f32).abs() < 0.05,
+            "smoothed depth {:.3} should be ~2.0 m despite one spike at 8.0 m",
+            result[0]
+        );
+    }
+
+    /// T5 variant: constant stream at steady-state returns the exact value.
+    #[test]
+    fn test_smooth_depths_steady_state() {
+        let mut assigner = ReIdAssigner::new_for_test(0.6, 0.015, 0.2, 1.2);
+        let pid = 2_i64;
+        for _ in 0..10 {
+            assigner.smooth_depths_for_test(&[pid], &[3.5_f32]);
+        }
+        let result = assigner.smooth_depths_for_test(&[pid], &[3.5_f32]);
+        assert!(
+            (result[0] - 3.5_f32).abs() < 1e-4,
+            "steady-state depth should remain 3.5, got {}",
+            result[0]
+        );
+    }
+
+    /// T7: compute_quality_mask returns false for low-confidence bbox.
+    #[test]
+    fn test_quality_mask_rejects_low_confidence() {
+        let assigner = ReIdAssigner::new_for_test(0.6, 0.015, 0.2, 1.2);
+        // Single track: large box but confidence=0.1 (below 0.6 threshold).
+        // cols: x1, y1, x2, y2, track_id, confidence
+        let mut tracks = ndarray::Array2::<f32>::zeros((1, 6));
+        tracks[[0, 0]] = 10.0; tracks[[0, 1]] = 10.0;
+        tracks[[0, 2]] = 200.0; tracks[[0, 3]] = 400.0; // big box
+        tracks[[0, 4]] = 1.0;   tracks[[0, 5]] = 0.1;  // low confidence
+        let mask = assigner.quality_mask_for_test(&tracks, 480, 640);
+        assert!(!mask[0], "low-confidence bbox must be rejected by quality gate");
+    }
+
+    /// T7 variant: large, well-proportioned bbox with high confidence must pass quality gate.
+    #[test]
+    fn test_quality_mask_accepts_high_quality_bbox() {
+        let assigner = ReIdAssigner::new_for_test(0.6, 0.015, 0.2, 1.2);
+        // Box: width=100, height=250 (aspect=2.5 ≥ 1.2), area=25000/(480*640)=0.081 ≥ 0.015,
+        // long_side_ratio=250/480=0.52 ≥ 0.2, confidence=0.9.
+        let mut tracks = ndarray::Array2::<f32>::zeros((1, 6));
+        tracks[[0, 0]] = 100.0; tracks[[0, 1]] = 50.0;
+        tracks[[0, 2]] = 200.0; tracks[[0, 3]] = 300.0;
+        tracks[[0, 4]] = 1.0;   tracks[[0, 5]] = 0.9;
+        let mask = assigner.quality_mask_for_test(&tracks, 480, 640);
+        assert!(mask[0], "high-quality bbox must pass quality gate");
+    }
+
+    /// T7 variant: small bbox below area threshold must be rejected.
+    #[test]
+    fn test_quality_mask_rejects_small_bbox() {
+        let assigner = ReIdAssigner::new_for_test(0.6, 0.015, 0.2, 1.2);
+        // Tiny box: width=5, height=5 → area=25/(480*640) ≈ 8e-5 << 0.015; high confidence.
+        let mut tracks = ndarray::Array2::<f32>::zeros((1, 6));
+        tracks[[0, 0]] = 100.0; tracks[[0, 1]] = 100.0;
+        tracks[[0, 2]] = 105.0; tracks[[0, 3]] = 105.0;
+        tracks[[0, 4]] = 1.0;   tracks[[0, 5]] = 0.95;
+        let mask = assigner.quality_mask_for_test(&tracks, 480, 640);
+        assert!(!mask[0], "tiny bbox must be rejected by area quality gate");
     }
 }
