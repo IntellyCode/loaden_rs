@@ -288,13 +288,12 @@ impl VisionOperation {
 
 /// Reorder ByteTrack output `[x1,y1,x2,y2,id,...]` → `[y1,x1,y2,x2,id]` and run VisionProcessor.
 fn run_vision_processor(vp: &mut VisionProcessor, depth_frame: &DepthFrame, tracks: &Array2<f32>) -> CtxMap {
-    let numpy_depth = depth_frame.to_numpy_frame();
     let n = tracks.nrows();
-    if n == 0 { return vp.process((&numpy_depth, &Array2::<f32>::zeros((0, 5)))); }
+    if n == 0 { return vp.process((depth_frame, &Array2::<f32>::zeros((0, 5)))); }
     let reordered = Array2::from_shape_fn((n, 5), |(i, j)| match j {
         0 => tracks[[i, 1]], 1 => tracks[[i, 0]], 2 => tracks[[i, 3]], 3 => tracks[[i, 2]], 4 => tracks[[i, 4]], _ => unreachable!(),
     });
-    vp.process((&numpy_depth, &reordered))
+    vp.process((depth_frame, &reordered))
 }
 
 impl Default for VisionOperation {

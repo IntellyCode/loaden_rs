@@ -10,7 +10,7 @@ use ndarray::{Array1, Array2, s};
 use crate::config::VfhGuiderSchema;
 use crate::core::{CameraPoint, GuidePoint, MovingEntity};
 use crate::guiding::vfh_kernel::{vfh_cost_kernel, vfh_histogram_kernel};
-use crate::hardware::{Intrinsics, NumpyFrame};
+use crate::hardware::{DepthFrame, Intrinsics};
 use crate::utils::exp_moving_avg::EmaScalar;
 
 use super::Guider;
@@ -162,20 +162,14 @@ impl VfhGuider {
     }
 
     /// Run the full VFH pipeline and return a `GuidePoint`.
-    pub fn point(&mut self, moving_entity: &MovingEntity, x1: usize, x2: usize, depth_frame: &NumpyFrame) -> GuidePoint {
+    pub fn point(&mut self, moving_entity: &MovingEntity, x1: usize, x2: usize, depth_frame: &DepthFrame) -> GuidePoint {
         let h = self.intrinsics.height as usize;
         let (row_start, row_end) = (self.top_trim, h - self.bottom_trim);
-        let width = self.width;
 
-        let slice = depth_frame.get_data().slice(s![row_start..row_end, ..]);
-        let trimmed_h = row_end - row_start;
-        let depth_trimmed: Array2<u16> = Array2::from_shape_fn((trimmed_h, width), |(r, c)| {
-            let v = slice[(r, c)];
-            if v <= 0.0 { 0u16 } else if v >= 65535.0 { 65535u16 } else { v as u16 }
-        });
+        let depth_trimmed = depth_frame.data.slice(s![row_start..row_end, ..]).to_owned();
 
         let left_col = x1.min(x2);
-        let right_col = x1.max(x2).min(width.saturating_sub(1));
+        let right_col = x1.max(x2).min(self.width.saturating_sub(1));
         let mask_threshold_mm = (self.params.masked_max_distance * 1000.0) as f32;
         let goal_depth_mm = (moving_entity.point.depth * 1000.0) as f32;
 
@@ -224,7 +218,7 @@ impl VfhGuider {
 }
 
 impl Guider for VfhGuider {
-    fn point(&mut self, moving_entity: &MovingEntity, x1: usize, x2: usize, depth_frame: &NumpyFrame) -> GuidePoint {
+    fn point(&mut self, moving_entity: &MovingEntity, x1: usize, x2: usize, depth_frame: &DepthFrame) -> GuidePoint {
         self.point(moving_entity, x1, x2, depth_frame)
     }
 }
@@ -235,7 +229,7 @@ mod tests {
     use ndarray::Array2;
     use super::*;
     use crate::core::{CameraPoint, MovingEntity};
-    use crate::hardware::{DistortionModel, Intrinsics, NumpyFrame};
+    use crate::hardware::{DepthFrame, DistortionModel, Intrinsics};
 
     fn fake_intrinsics(width: u32, height: u32) -> Intrinsics {
         Intrinsics {
@@ -262,7 +256,7 @@ mod tests {
     fn test_vfh_guider_tracks_moving_entity() {
         let (width, height): (u32, u32) = (64, 48);
         let mut guider = make_guider(width, height);
-        let depth_frame = NumpyFrame::new(Array2::<f32>::from_elem((height as usize, width as usize), 2000.0_f32));
+        let depth_frame = DepthFrame::new(Array2::<u16>::from_elem((height as usize, width as usize), 2000u16));
         let ppy = height as f64 / 2.0;
         let n_steps = 8usize;
         let results: Vec<f64> = (0..n_steps).map(|i| {
@@ -286,9 +280,9 @@ mod tests {
             robot_width_meters: 0.4, risk_horizon_meters: 2.0,
             guide_angle_smoothing: 1.0, masked_max_distance: 1.0,
         };
-        let mut depth = Array2::<f32>::from_elem((height as usize, width as usize), 1500.0_f32);
-        for row in 0..height as usize { for col in 0..16 { depth[(row, col)] = 300.0; } }
-        let depth_frame = NumpyFrame::new(depth);
+        let mut depth = Array2::<u16>::from_elem((height as usize, width as usize), 1500u16);
+        for row in 0..height as usize { for col in 0..16 { depth[(row, col)] = 300; } }
+        let depth_frame = DepthFrame::new(depth);
         let entity = MovingEntity {
             point: CameraPoint { x: f64::from(width) / 2.0, y: f64::from(height) / 2.0, depth: 1.5 },
             track_id: 1,

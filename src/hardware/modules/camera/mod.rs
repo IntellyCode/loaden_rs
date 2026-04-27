@@ -9,7 +9,7 @@ mod realsense;
 #[cfg(feature = "simulate")]
 pub use bag::BagCamera;
 pub use fake::FakeCamera;
-pub use frame::{ColorFrame, DepthFrame, NumpyFrame};
+pub use frame::{ColorFrame, DepthFrame};
 pub use intrinsics::{DistortionModel, Intrinsics};
 #[cfg(not(feature = "simulate"))]
 pub use realsense::RealSenseCamera;

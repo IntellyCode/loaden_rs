@@ -1,5 +1,5 @@
 use crate::core::{GuidePoint, MovingEntity};
-use crate::hardware::NumpyFrame;
+use crate::hardware::DepthFrame;
 
 /// Base interface for guide target selection.
 pub trait Guider {
@@ -9,6 +9,6 @@ pub trait Guider {
         moving_entity: &MovingEntity,
         x1: usize,
         x2: usize,
-        depth_frame: &NumpyFrame,
+        depth_frame: &DepthFrame,
     ) -> GuidePoint;
 }
