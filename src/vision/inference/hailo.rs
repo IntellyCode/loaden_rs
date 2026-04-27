@@ -89,6 +89,7 @@ pub struct HailoInferenceModel {
     pub(super) output_elems: usize,
     pub(super) output_shape: Vec<usize>,
     pub(super) output_order: hailo_format_order_t,
+    pub(super) output_dtype: hailort_sys::enums::hailo_format_type_t,
     pub(super) nms_num_classes: u32,
     pub(super) nms_max_bboxes_per_class: u32,
     pub(super) closed: bool,
@@ -100,6 +101,16 @@ unsafe impl Send for HailoInferenceModel {}
 impl HailoInferenceModel {
     /// Open a Hailo 8 model and prepare it for single-frame inference.
     pub fn new(hef_path: &Path, hw: Arc<HardwareContext>, timeout_ms: u32) -> Result<Self, InferenceError> {
+        Self::new_with_dtype(hef_path, hw, timeout_ms, HAILO_FORMAT_TYPE_FLOAT32)
+    }
+
+    /// Open a Hailo 8 model with an explicit output dtype for non-NMS streams.
+    pub fn new_with_dtype(
+        hef_path: &Path,
+        hw: Arc<HardwareContext>,
+        timeout_ms: u32,
+        output_dtype: hailort_sys::enums::hailo_format_type_t,
+    ) -> Result<Self, InferenceError> {
         let (_hailo_guard, vdevice) = hw.hailo_raw();
 
         let c_path = CString::new(
@@ -200,7 +211,8 @@ impl HailoInferenceModel {
             h.assume_init()
         };
 
-        let out_params = build_output_vstream_params(out_info, timeout_ms);
+        let effective_dtype = if nms { HAILO_FORMAT_TYPE_FLOAT32 } else { output_dtype };
+        let out_params = build_output_vstream_params(out_info, timeout_ms, effective_dtype);
         // SAFETY: configured_group is live; out_params is a valid 1-element C array.
         let output_vstream = unsafe {
             let mut h = MaybeUninit::<hailo_output_vstream>::uninit();
@@ -213,6 +225,8 @@ impl HailoInferenceModel {
             // SAFETY: output_vstream is a valid live handle; out-pointer is a stack usize.
             unsafe { check(hailo_get_output_vstream_frame_size(output_vstream, &mut sz as *mut usize))?; }
             sz
+        } else if output_dtype == HAILO_FORMAT_TYPE_UINT8 {
+            output_elems
         } else {
             output_elems * std::mem::size_of::<f32>()
         };
@@ -224,6 +238,7 @@ impl HailoInferenceModel {
             input_buffer: vec![0u8; input_size],
             output_buffer: vec![0u8; output_buffer_bytes],
             output_elems, output_shape, output_order: out_order,
+            output_dtype: effective_dtype,
             nms_num_classes, nms_max_bboxes_per_class, closed: false,
         })
     }
@@ -236,12 +251,16 @@ fn build_input_vstream_params(info: &hailo_vstream_info_t, timeout_ms: u32) -> h
     result
 }
 
-/// Honor the HEF's native output order; force float32 type for non-NMS streams.
-fn build_output_vstream_params(info: &hailo_vstream_info_t, timeout_ms: u32) -> hailo_output_vstream_params_by_name_t {
+/// Honor the HEF's native output order; use caller-supplied dtype for non-NMS streams.
+fn build_output_vstream_params(
+    info: &hailo_vstream_info_t,
+    timeout_ms: u32,
+    dtype: hailort_sys::enums::hailo_format_type_t,
+) -> hailo_output_vstream_params_by_name_t {
     let fmt = if is_nms_order(info.format.order) {
         hailo_format_t { type_: info.format.type_, order: info.format.order, flags: HAILO_FORMAT_FLAGS_NONE }
     } else {
-        hailo_format_t { type_: HAILO_FORMAT_TYPE_FLOAT32, order: info.format.order, flags: HAILO_FORMAT_FLAGS_NONE }
+        hailo_format_t { type_: dtype, order: info.format.order, flags: HAILO_FORMAT_FLAGS_NONE }
     };
     let params = default_vstream_params(fmt, timeout_ms);
     let mut result = hailo_output_vstream_params_by_name_t { name: [0u8; 128], params };
@@ -284,10 +303,14 @@ impl InferenceModel for HailoInferenceModel {
             );
         }
 
-        let f32_data: Vec<f32> = self.output_buffer
-            .chunks_exact(std::mem::size_of::<f32>())
-            .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-            .collect();
+        let f32_data: Vec<f32> = if self.output_dtype == HAILO_FORMAT_TYPE_UINT8 {
+            self.output_buffer.iter().map(|&b| f32::from(b)).collect()
+        } else {
+            self.output_buffer
+                .chunks_exact(std::mem::size_of::<f32>())
+                .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+                .collect()
+        };
         Array::from_shape_vec(IxDyn(&self.output_shape), f32_data)
             .map_err(|e| InferenceError::InvalidShape(e.to_string()))
     }

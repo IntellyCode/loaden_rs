@@ -101,7 +101,7 @@ fn load_osnet(path: &std::path::Path,
         .map_err(|e| warn!(error=%e, path=%path.display(), "VisionOperation: failed to load ReID model — running in stub mode"))
         .ok().map(|m| Box::new(m) as _) }
     #[cfg(all(not(feature = "simulate"), target_os = "linux"))]
-    { BatchedHailoInferenceModel::new(path, hw, 10_000)
+    { BatchedHailoInferenceModel::new_uint8(path, hw, 10_000)
         .map_err(|e| warn!(error=%e, path=%path.display(), "VisionOperation: failed to load ReID HEF model — running in stub mode"))
         .ok().map(|m| Box::new(m) as _) }
 }

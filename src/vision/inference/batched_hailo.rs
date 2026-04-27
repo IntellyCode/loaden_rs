@@ -9,7 +9,10 @@ use ndarray::{Array, Axis, IxDyn};
 
 use crate::hardware::HardwareContext;
 
-use hailort_sys::ffi::{hailo_vstream_read_raw_buffer, hailo_vstream_write_raw_buffer};
+use hailort_sys::{
+    enums::{HAILO_FORMAT_TYPE_FLOAT32, HAILO_FORMAT_TYPE_UINT8},
+    ffi::{hailo_vstream_read_raw_buffer, hailo_vstream_write_raw_buffer},
+};
 
 use super::base::{InferenceError, InferenceModel};
 use super::hailo::{check, is_nms_order, HailoInferenceModel};
@@ -26,22 +29,38 @@ pub struct BatchedHailoInferenceModel {
     result_bytes: usize,
     result_elems: usize,
     single_output_shape: Vec<usize>,
+    output_dtype: hailort_sys::enums::hailo_format_type_t,
 }
 
 // SAFETY: Same reasoning as HailoInferenceModel — all access via &mut self.
 unsafe impl Send for BatchedHailoInferenceModel {}
 
 impl BatchedHailoInferenceModel {
-    /// Load a Hailo 8 model and pre-allocate `MAX_BINDINGS` buffer pairs.
-    ///
-    /// # Errors
-    /// `InferenceError::Hailo(code)` on HailoRT failure; `InferenceError::InvalidShape` for NMS HEFs.
+    /// Load a Hailo 8 model and pre-allocate `MAX_BINDINGS` buffer pairs (f32 output).
     pub fn new(
         hef_path: &Path,
         hw: Arc<HardwareContext>,
         timeout_ms: u32,
     ) -> Result<Self, InferenceError> {
-        let inner = HailoInferenceModel::new(hef_path, hw, timeout_ms)?;
+        Self::new_with_dtype(hef_path, hw, timeout_ms, HAILO_FORMAT_TYPE_FLOAT32)
+    }
+
+    /// Load a Hailo 8 model with uint8 output (OSNet HEF with baked-in normalization).
+    pub fn new_uint8(
+        hef_path: &Path,
+        hw: Arc<HardwareContext>,
+        timeout_ms: u32,
+    ) -> Result<Self, InferenceError> {
+        Self::new_with_dtype(hef_path, hw, timeout_ms, HAILO_FORMAT_TYPE_UINT8)
+    }
+
+    fn new_with_dtype(
+        hef_path: &Path,
+        hw: Arc<HardwareContext>,
+        timeout_ms: u32,
+        dtype: hailort_sys::enums::hailo_format_type_t,
+    ) -> Result<Self, InferenceError> {
+        let inner = HailoInferenceModel::new_with_dtype(hef_path, hw, timeout_ms, dtype)?;
 
         if is_nms_order(inner.output_order) {
             return Err(InferenceError::InvalidShape(
@@ -53,6 +72,7 @@ impl BatchedHailoInferenceModel {
         let result_bytes = inner.output_buffer.len();
         let result_elems = inner.output_elems;
         let single_output_shape = inner.output_shape.clone();
+        let output_dtype = inner.output_dtype;
 
         Ok(Self {
             inner,
@@ -62,6 +82,7 @@ impl BatchedHailoInferenceModel {
             result_bytes,
             result_elems,
             single_output_shape,
+            output_dtype,
         })
     }
 }
@@ -125,10 +146,14 @@ impl InferenceModel for BatchedHailoInferenceModel {
             for i in 0..chunk_size {
                 let out_start = i * self.result_bytes;
                 let bytes = &self.output_scratch[out_start..out_start + self.result_bytes];
-                let f32_data: Vec<f32> = bytes
-                    .chunks_exact(std::mem::size_of::<f32>())
-                    .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-                    .collect();
+                let f32_data: Vec<f32> = if self.output_dtype == HAILO_FORMAT_TYPE_UINT8 {
+                    bytes.iter().map(|&b| f32::from(b)).collect()
+                } else {
+                    bytes
+                        .chunks_exact(std::mem::size_of::<f32>())
+                        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+                        .collect()
+                };
                 debug_assert_eq!(f32_data.len(), self.result_elems);
                 let arr = Array::from_shape_vec(IxDyn(&self.single_output_shape), f32_data)
                     .map_err(|e| InferenceError::InvalidShape(e.to_string()))?;
