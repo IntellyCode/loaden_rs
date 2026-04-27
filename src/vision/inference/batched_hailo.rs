@@ -25,6 +25,8 @@ pub struct BatchedHailoInferenceModel {
     inner: HailoInferenceModel,
     input_scratch: Vec<u8>,
     output_scratch: Vec<u8>,
+    /// Persistent f32 decode buffer — capacity `MAX_BINDINGS * result_elems`, reused each call.
+    output_buf: Vec<f32>,
     frame_bytes: usize,
     result_bytes: usize,
     result_elems: usize,
@@ -78,6 +80,7 @@ impl BatchedHailoInferenceModel {
             inner,
             input_scratch: vec![0u8; MAX_BINDINGS * frame_bytes],
             output_scratch: vec![0u8; MAX_BINDINGS * result_bytes],
+            output_buf: Vec::with_capacity(MAX_BINDINGS * result_elems),
             frame_bytes,
             result_bytes,
             result_elems,
@@ -100,37 +103,83 @@ impl InferenceModel for BatchedHailoInferenceModel {
         }
 
         let n_crops = input.shape()[0];
-        let mut all_outputs: Vec<Array<f32, IxDyn>> = Vec::new();
+
+        if n_crops == 0 {
+            let mut empty_shape = vec![0usize];
+            empty_shape.extend_from_slice(&self.single_output_shape);
+            return Ok(Array::from_shape_vec(IxDyn(&empty_shape), vec![])
+                .map_err(|e| InferenceError::InvalidShape(e.to_string()))?);
+        }
+
+        // Detect contiguity once; ReIDPreprocessor always produces row-major contiguous arrays.
+        let contiguous_src = input.as_slice();
+
+        // Validate total byte count on the fast path before entering any loop.
+        if let Some(src) = contiguous_src {
+            if src.len() != n_crops * self.frame_bytes {
+                return Err(InferenceError::InvalidShape(format!(
+                    "contiguous input has {} bytes, expected {}",
+                    src.len(),
+                    n_crops * self.frame_bytes
+                )));
+            }
+        }
+
+        // Preallocate the decode output buffer for all crops upfront.
+        self.output_buf.clear();
+        self.output_buf.reserve(n_crops * self.result_elems);
 
         let mut start = 0usize;
         while start < n_crops {
             let end = (start + MAX_BINDINGS).min(n_crops);
             let chunk_size = end - start;
 
-            for i in 0..chunk_size {
-                let crop = input.slice_axis(Axis(0), ndarray::Slice::from((start + i)..(start + i + 1)));
-                let flat: Vec<u8> = crop.iter().copied().collect();
-                if flat.len() != self.frame_bytes {
-                    return Err(InferenceError::InvalidShape(format!(
-                        "crop {} has {} bytes, model expects {}",
-                        start + i, flat.len(), self.frame_bytes
-                    )));
+            // --- Write inputs ---
+            if let Some(src) = contiguous_src {
+                // Fast path: array is contiguous — write directly from source, skip input_scratch.
+                for i in 0..chunk_size {
+                    let in_start = (start + i) * self.frame_bytes;
+                    // SAFETY: inner.input_vstream is live; slice covers frame_bytes of contiguous src.
+                    unsafe {
+                        check(hailo_vstream_write_raw_buffer(
+                            self.inner.input_vstream,
+                            src[in_start..].as_ptr().cast(),
+                            self.frame_bytes,
+                        ))?;
+                    }
                 }
-                let dst = i * self.frame_bytes;
-                self.input_scratch[dst..dst + self.frame_bytes].copy_from_slice(&flat);
+            } else {
+                // Fallback: non-contiguous — copy each crop into input_scratch, then write.
+                for i in 0..chunk_size {
+                    let crop = input.slice_axis(Axis(0), ndarray::Slice::from((start + i)..(start + i + 1)));
+                    let dst = i * self.frame_bytes;
+                    let scratch = &mut self.input_scratch[dst..dst + self.frame_bytes];
+                    let mut written = 0usize;
+                    for &byte in crop.iter() {
+                        scratch[written] = byte;
+                        written += 1;
+                    }
+                    if written != self.frame_bytes {
+                        return Err(InferenceError::InvalidShape(format!(
+                            "crop {} has {} bytes, model expects {}",
+                            start + i, written, self.frame_bytes
+                        )));
+                    }
+                }
+                for i in 0..chunk_size {
+                    let in_start = i * self.frame_bytes;
+                    // SAFETY: inner.input_vstream is live; slice covers frame_bytes of initialised scratch.
+                    unsafe {
+                        check(hailo_vstream_write_raw_buffer(
+                            self.inner.input_vstream,
+                            self.input_scratch[in_start..].as_ptr().cast(),
+                            self.frame_bytes,
+                        ))?;
+                    }
+                }
             }
 
-            for i in 0..chunk_size {
-                let in_start = i * self.frame_bytes;
-                // SAFETY: inner.input_vstream is live; slice covers frame_bytes of initialised scratch.
-                unsafe {
-                    check(hailo_vstream_write_raw_buffer(
-                        self.inner.input_vstream,
-                        self.input_scratch[in_start..].as_ptr().cast(),
-                        self.frame_bytes,
-                    ))?;
-                }
-            }
+            // --- Read outputs ---
             for i in 0..chunk_size {
                 let out_start = i * self.result_bytes;
                 // SAFETY: inner.output_vstream is live; slice covers result_bytes of allocated scratch.
@@ -143,36 +192,34 @@ impl InferenceModel for BatchedHailoInferenceModel {
                 }
             }
 
+            // --- Decode outputs into persistent output_buf ---
             for i in 0..chunk_size {
                 let out_start = i * self.result_bytes;
                 let bytes = &self.output_scratch[out_start..out_start + self.result_bytes];
-                let f32_data: Vec<f32> = if self.output_dtype == HAILO_FORMAT_TYPE_UINT8 {
-                    bytes.iter().map(|&b| f32::from(b)).collect()
+                if self.output_dtype == HAILO_FORMAT_TYPE_UINT8 {
+                    for &b in bytes {
+                        self.output_buf.push(f32::from(b));
+                    }
                 } else {
-                    bytes
-                        .chunks_exact(std::mem::size_of::<f32>())
-                        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-                        .collect()
-                };
-                debug_assert_eq!(f32_data.len(), self.result_elems);
-                let arr = Array::from_shape_vec(IxDyn(&self.single_output_shape), f32_data)
-                    .map_err(|e| InferenceError::InvalidShape(e.to_string()))?;
-                all_outputs.push(arr.insert_axis(Axis(0)));
+                    for chunk in bytes.chunks_exact(std::mem::size_of::<f32>()) {
+                        self.output_buf.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+                    }
+                }
             }
 
             start = end;
         }
 
-        if all_outputs.is_empty() {
-            let mut empty_shape = vec![0usize];
-            empty_shape.extend_from_slice(&self.single_output_shape);
-            return Ok(Array::from_shape_vec(IxDyn(&empty_shape), vec![])
-                .map_err(|e| InferenceError::InvalidShape(e.to_string()))?);
-        }
+        debug_assert_eq!(self.output_buf.len(), n_crops * self.result_elems);
 
-        let views: Vec<_> = all_outputs.iter().map(ndarray::ArrayBase::view).collect();
-        ndarray::concatenate(Axis(0), &views)
-            .map_err(|e| InferenceError::InvalidShape(e.to_string()))
+        // Build the combined array directly from the flat decode buffer — no intermediate Vecs, no concatenate.
+        let mut combined_shape = vec![n_crops];
+        combined_shape.extend_from_slice(&self.single_output_shape);
+        Array::from_shape_vec(
+            IxDyn(&combined_shape),
+            std::mem::take(&mut self.output_buf),
+        )
+        .map_err(|e| InferenceError::InvalidShape(e.to_string()))
     }
 
     fn close(&mut self) { self.inner.close(); }
