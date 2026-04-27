@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use image::RgbImage;
-use ndarray::{Array2, IxDyn, s};
+use ndarray::{Array2, ArrayView2, IxDyn, s};
 use tracing::warn;
 
 use crate::config::VisionSchema;
@@ -80,7 +80,7 @@ impl TrackingPipeline {
             return self.tracker.update(&Array2::<f32>::zeros((0, 6)));
         }
 
-        let mut filtered = self.find_class.process_class(&class_dets);
+        let mut filtered = self.find_class.process_class(class_dets);
         self.letterboxer.reverse(&mut filtered);
         let n_det = filtered.nrows();
         if n_det == 0 {
@@ -101,17 +101,17 @@ impl TrackingPipeline {
     }
 
     /// Extract a single class slice from a 3-D YOLO output tensor.
-    fn parse_yolo_class(raw: &ndarray::Array<f32, IxDyn>, class_id: usize) -> Array2<f32> {
+    /// Returns a zero-copy `ArrayView2` borrowed from `raw`; no allocation.
+    fn parse_yolo_class(raw: &ndarray::Array<f32, IxDyn>, class_id: usize) -> ArrayView2<'_, f32> {
         let shape = raw.shape();
         match shape.len() {
             3 => raw
                 .slice(s![class_id, .., ..])
-                .to_owned()
                 .into_dimensionality::<ndarray::Ix2>()
                 .expect("3D slice → 2D"),
             _ => {
                 warn!("TrackingPipeline: unexpected YOLO output shape {:?}", shape);
-                Array2::zeros((0, 0))
+                ArrayView2::from_shape((0, 0), &[]).expect("empty view")
             }
         }
     }
