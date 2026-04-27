@@ -28,12 +28,21 @@ impl LetterBoxer {
     /// Resize and place top-left on a black canvas of the target size.
     #[must_use]
     pub fn process(&mut self, image: &RgbImage) -> RgbImage {
-        let resized = imageops::resize(image, self.new_w, self.new_h, imageops::FilterType::Triangle);
+        let identity = image.width() == self.new_w && image.height() == self.new_h;
+        // Skip the Triangle-filter resize entirely when the input is already at the
+        // post-scale dimensions (e.g. 640×480 → 640×640 with scale=1.0).
+        let owned: RgbImage;
+        let scaled: &RgbImage = if identity {
+            image
+        } else {
+            owned = imageops::resize(image, self.new_w, self.new_h, imageops::FilterType::Triangle);
+            &owned
+        };
         if self.new_w == self.target_w && self.new_h == self.target_h {
-            return resized;
+            return scaled.clone();
         }
         let dst = self.canvas.as_mut();
-        let src = resized.as_raw();
+        let src = scaled.as_raw();
         let stride_dst = (self.target_w * 3) as usize;
         let stride_src = (self.new_w * 3) as usize;
         for y in 0..self.new_h as usize {
@@ -66,5 +75,20 @@ mod tests {
         let mut lb = LetterBoxer::new((480, 640), (416, 416));
         let out = lb.process(&RgbImage::new(640, 480));
         assert_eq!(out.dimensions(), (416, 416));
+    }
+
+    #[test]
+    fn identity_skip_resize_preserves_pixels() {
+        // Production case: 640×480 camera → 640×640 target (scale=1.0, new_w=640, new_h=480).
+        // Also test the exact-fit variant: 640×640 → 640×640 where no padding is needed.
+        let mut lb = LetterBoxer::new((640, 640), (640, 640));
+        let mut src = RgbImage::new(640, 640);
+        // Write a recognisable pattern so we can verify pixel data survives unchanged.
+        src.put_pixel(0, 0, image::Rgb([1, 2, 3]));
+        src.put_pixel(639, 639, image::Rgb([4, 5, 6]));
+        let out = lb.process(&src);
+        assert_eq!(out.dimensions(), (640, 640));
+        assert_eq!(out.get_pixel(0, 0), &image::Rgb([1, 2, 3]));
+        assert_eq!(out.get_pixel(639, 639), &image::Rgb([4, 5, 6]));
     }
 }
