@@ -152,31 +152,35 @@ impl VisionTrackerSchema {
     }
 }
 
-fn default_masked_max_distance() -> f64 { 0.7 }
-
+/// VFH guider geometry parameters.
 #[derive(Debug, Clone, Deserialize, serde::Serialize)]
 pub struct VfhGuiderSchema {
     pub angular_resolution_deg: f64, pub top_trim_percent: f64, pub bottom_trim_percent: f64,
     pub robot_width_meters: f64, pub risk_horizon_meters: f64,
     pub guide_angle_smoothing: f64,
-    #[serde(default = "default_masked_max_distance")] pub masked_max_distance: f64,
 }
 
-#[derive(Debug, Clone, Deserialize, serde::Serialize)]
-pub struct VisionProcessorSchema {
-    pub human_bbox_top_percent: f64, pub depth_analyzer_min_percentile: f64,
-    /// Typo `analuzer` mirrors the Python schema and JSON key intentionally.
-    pub depth_analuzer_max_percentile: f64,
-    pub guider_fallback_depth_meters: f64, pub guider_fallback_hyst_meters: f64,
-    pub guider_config: VfhGuiderSchema,
-}
+/// Vision processor settings (thin pass-through; no configurable fields).
+#[derive(Debug, Clone, Default, Deserialize, serde::Serialize)]
+pub struct VisionProcessorSchema {}
 
+/// ReID model and gallery configuration.
 #[derive(Debug, Clone, Deserialize, serde::Serialize)]
 pub struct VisionReIDSchema {
     pub model: String, pub similarity_threshold: f64, pub embedding_alpha: f64,
     #[serde(default = "default_refresh_interval")] pub refresh_interval: u32,
+    #[serde(default = "default_min_update_confidence")] pub min_update_confidence: f64,
+    #[serde(default = "default_min_update_area_ratio")] pub min_update_area_ratio: f64,
+    #[serde(default = "default_min_update_long_side_ratio")] pub min_update_long_side_ratio: f64,
+    #[serde(default = "default_min_update_aspect_ratio")] pub min_update_aspect_ratio: f64,
+    #[serde(default = "default_reid_range_meters")] pub reid_range_meters: f64,
 }
 fn default_refresh_interval() -> u32 { 5 }
+fn default_min_update_confidence() -> f64 { 0.6 }
+fn default_min_update_area_ratio() -> f64 { 0.015 }
+fn default_min_update_long_side_ratio() -> f64 { 0.2 }
+fn default_min_update_aspect_ratio() -> f64 { 1.2 }
+fn default_reid_range_meters() -> f64 { 2.0 }
 impl VisionReIDSchema {
     fn validate(&self) -> Result<(), ConfigError> {
         if self.model.trim().is_empty() { return Err(validation_err("vision.reid.model must not be empty")); }
@@ -187,11 +191,14 @@ impl VisionReIDSchema {
     }
 }
 
+/// Top-level vision pipeline configuration.
 #[derive(Debug, Clone, Deserialize, serde::Serialize)]
 pub struct VisionSchema {
     pub camera: VisionCameraSchema, pub inference: VisionInferenceSchema,
-    pub tracker: VisionTrackerSchema, pub processor: VisionProcessorSchema,
+    pub tracker: VisionTrackerSchema,
+    #[serde(default)] pub processor: VisionProcessorSchema,
     pub reid: VisionReIDSchema,
+    #[serde(default)] pub profile_interval: u32,
 }
 impl VisionSchema {
     fn validate(&self) -> Result<(), ConfigError> {
@@ -199,8 +206,14 @@ impl VisionSchema {
     }
 }
 
+/// Autonomous planner smoothing, lookahead, and VFH guider parameters.
 #[derive(Debug, Clone, Deserialize, serde::Serialize)]
-pub struct AutonomousPlannerSchema { pub guide_point_smoothing: f64, pub lookahead_distance_ratio: f64 }
+pub struct AutonomousPlannerSchema {
+    pub guide_point_smoothing: f64,
+    pub lookahead_distance_ratio: f64,
+    pub fallback_depth_meters: f64,
+    pub guider_config: VfhGuiderSchema,
+}
 
 #[derive(Debug, Clone, Deserialize, serde::Serialize)]
 pub struct MotionControllerSchema {

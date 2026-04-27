@@ -164,7 +164,7 @@ impl VisionOperation {
             reid_refresh_interval: vcfg.reid.refresh_interval,
             embedding_dim: 512,
         });
-        Self { context, hw, pipeline: Some(pipeline), frame_index: 0, name: "VisionOperation".to_string(), profile: VisionProfile::new(30), recording }
+        Self { context, hw, pipeline: Some(pipeline), frame_index: 0, name: "VisionOperation".to_string(), profile: VisionProfile::new(vcfg.profile_interval.max(1)), recording }
     }
 
     fn stub(context: Arc<Context<CtxMap>>, hw: Arc<HardwareContext>) -> Self {

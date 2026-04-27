@@ -36,7 +36,7 @@ impl From<VfhGuiderSchema> for VfhGuiderParams {
             robot_width_meters: s.robot_width_meters,
             risk_horizon_meters: s.risk_horizon_meters,
             guide_angle_smoothing: s.guide_angle_smoothing,
-            masked_max_distance: s.masked_max_distance,
+            masked_max_distance: 0.7, // Rust-only internal default; not in Python schema
         }
     }
 }
@@ -314,11 +314,12 @@ mod tests {
         let schema = VfhGuiderSchema {
             angular_resolution_deg: 2.0, top_trim_percent: 0.2, bottom_trim_percent: 0.1,
             robot_width_meters: 0.45, risk_horizon_meters: 1.5,
-            guide_angle_smoothing: 0.9, masked_max_distance: 0.7,
+            guide_angle_smoothing: 0.9,
         };
         let params = VfhGuiderParams::from(schema.clone());
         assert_abs_diff_eq!(params.angular_resolution_deg, schema.angular_resolution_deg, epsilon = 1e-12);
         assert_abs_diff_eq!(params.top_trim_percent, schema.top_trim_percent, epsilon = 1e-12);
-        assert_abs_diff_eq!(params.masked_max_distance, schema.masked_max_distance, epsilon = 1e-12);
+        // masked_max_distance is Rust-only internal default (0.7); not in Python schema.
+        assert_abs_diff_eq!(params.masked_max_distance, 0.7, epsilon = 1e-12);
     }
 }
