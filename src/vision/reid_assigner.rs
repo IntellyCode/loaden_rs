@@ -32,6 +32,8 @@ pub struct ReIdAssigner {
     active_tracks: PersonTrackMap,
     depth_analyzer: DepthFromHistogram,
     depth_history: HashMap<i64, VecDeque<f32>>,
+    /// Reusable scratch buffer for per-person median computation; avoids per-call allocation.
+    depth_sort_scratch: Vec<f32>,
     frame_index: u32,
     reid_refresh_interval: u32,
     reid_range_meters: f32,
@@ -58,6 +60,7 @@ impl ReIdAssigner {
             active_tracks: PersonTrackMap::new(),
             depth_analyzer: DepthFromHistogram::new(50),
             depth_history: HashMap::new(),
+            depth_sort_scratch: Vec::with_capacity(DEPTH_SMOOTHING_WINDOW),
             frame_index: 0,
             reid_refresh_interval: cfg.refresh_interval,
             reid_range_meters: cfg.reid_range_meters as f32,
@@ -258,13 +261,26 @@ impl ReIdAssigner {
             if buf.len() > DEPTH_SMOOTHING_WINDOW {
                 buf.pop_front();
             }
-            let mut sorted: Vec<f32> = buf.iter().copied().collect();
-            sorted.sort_by(f32::total_cmp);
-            let mid = sorted.len() / 2;
-            smoothed[i] = if sorted.len().is_multiple_of(2) {
-                (sorted[mid - 1] + sorted[mid]) / 2.0
+            let len = buf.len();
+            let mid = len / 2;
+            self.depth_sort_scratch.clear();
+            self.depth_sort_scratch.extend(buf.iter().copied());
+            smoothed[i] = if len.is_multiple_of(2) {
+                // Even count: average of elements at sorted positions mid-1 and mid.
+                // First partition so that scratch[mid] is the mid-th order statistic.
+                let (lower_half, hi_elem, _) =
+                    self.depth_sort_scratch.select_nth_unstable_by(mid, f32::total_cmp);
+                let hi_val = *hi_elem;
+                // lower_half now contains exactly the mid elements smaller than hi_val;
+                // find the largest of them (index mid-1 within that slice).
+                let (_, lo_elem, _) =
+                    lower_half.select_nth_unstable_by(mid - 1, f32::total_cmp);
+                (hi_val + *lo_elem) / 2.0
             } else {
-                sorted[mid]
+                // Odd count: single quickselect at the middle index.
+                let (_, median, _) =
+                    self.depth_sort_scratch.select_nth_unstable_by(mid, f32::total_cmp);
+                *median
             };
         }
         smoothed
