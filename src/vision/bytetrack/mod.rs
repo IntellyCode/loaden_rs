@@ -57,6 +57,10 @@ fn strack_to_track(st: &STrack) -> Track {
 pub struct ByteTrack {
     inner: TfByteTrack,
     cached_tracks: Vec<Track>,
+    /// Persistent scratch: detection tuples cleared and refilled each frame.
+    dets_buf: Vec<([f32; 4], f32, i64)>,
+    /// Persistent scratch: flat f32 output, taken and rebuilt each frame.
+    out_buf: Vec<f32>,
 }
 
 impl ByteTrack {
@@ -67,33 +71,40 @@ impl ByteTrack {
         ByteTrack {
             inner: TfByteTrack::new(0.6, track_buffer as usize, 0.8, 0.6),
             cached_tracks: Vec::new(),
+            dets_buf: Vec::new(),
+            out_buf: Vec::new(),
         }
     }
 
     /// Advance by one frame. `detections`: `(N, 6)` — `[x1,y1,x2,y2,score,class_id]`.
     /// Returns confirmed tracks `(M, 7)` — `[x1,y1,x2,y2,track_id,score,class_id]`.
     pub fn update(&mut self, detections: &Array2<f32>) -> Array2<f32> {
-        let dets: Vec<([f32; 4], f32, i64)> = detections.rows()
-            .into_iter()
-            .map(|r| {
-                let bbox = BoundingBox { x1: r[0], y1: r[1], x2: r[2], y2: r[3] };
-                (bbox_to_tlwh(&bbox), r[4], r[5] as i64)
-            })
-            .collect();
+        // Reuse dets_buf allocation: clear, fill, then move ownership into inner.update.
+        self.dets_buf.clear();
+        self.dets_buf.extend(detections.rows().into_iter().map(|r| {
+            let bbox = BoundingBox { x1: r[0], y1: r[1], x2: r[2], y2: r[3] };
+            (bbox_to_tlwh(&bbox), r[4], r[5] as i64)
+        }));
+        let active = self.inner.update(std::mem::take(&mut self.dets_buf));
 
-        let active = self.inner.update(dets);
-        self.cached_tracks = active.iter().map(strack_to_track).collect();
+        self.cached_tracks.clear();
+        self.cached_tracks.extend(active.iter().map(strack_to_track));
 
         let n = active.len();
-        let mut out = Array2::<f32>::zeros((n, 7));
+        // Reuse out_buf: take it, fill it, then wrap into Array2 without extra copy.
+        let mut flat = std::mem::take(&mut self.out_buf);
+        flat.clear();
+        flat.reserve(n * 7);
         #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
-        for (i, st) in active.iter().enumerate() {
+        for st in &active {
             let b = tlwh_to_bbox(st.tlwh);
-            out[[i, 0]] = b.x1; out[[i, 1]] = b.y1;
-            out[[i, 2]] = b.x2; out[[i, 3]] = b.y2;
-            out[[i, 4]] = st.track_id as f32; out[[i, 5]] = st.score; out[[i, 6]] = st.class_id as f32;
+            flat.extend_from_slice(&[
+                b.x1, b.y1, b.x2, b.y2,
+                st.track_id as f32, st.score, st.class_id as f32,
+            ]);
         }
-        out
+        Array2::<f32>::from_shape_vec((n, 7), flat)
+            .unwrap_or_else(|_| Array2::zeros((n, 7)))
     }
 
     #[must_use]

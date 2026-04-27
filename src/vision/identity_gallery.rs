@@ -1,4 +1,4 @@
-use ndarray::{Array1, Array2, s};
+use ndarray::{Array1, Array2, ArrayView2, s};
 use pathfinding::kuhn_munkres::kuhn_munkres_min;
 use pathfinding::matrix::Matrix;
 
@@ -43,12 +43,12 @@ impl IdentityGallery {
         self.embedding_alpha * weight
     }
 
-    /// EMA-update a single person row towards `emb_col` with similarity weighting, then re-normalise.
-    fn ema_update(&mut self, person: usize, emb_col: ndarray::ArrayView1<f32>, similarity: f32) {
+    /// EMA-update a single person row towards `emb_row` with similarity weighting, then re-normalise.
+    fn ema_update(&mut self, person: usize, emb_row: ndarray::ArrayView1<f32>, similarity: f32) {
         let alpha = self.weighted_alpha(similarity);
         {
             let mut row = self.embeddings_buf.row_mut(person);
-            for (r, &e) in row.iter_mut().zip(emb_col.iter()) {
+            for (r, &e) in row.iter_mut().zip(emb_row.iter()) {
                 *r += alpha * (e - *r);
             }
         }
@@ -73,14 +73,15 @@ impl IdentityGallery {
         self.embeddings_buf = new_buf;
     }
 
-    /// Match detections to known persons, registering new ones as needed.
-    pub fn find(&mut self, embeddings: &Array2<f32>) -> Vec<usize> {
-        let n_detections = embeddings.ncols();
+    /// Match detections to known persons; `embeddings` is row-per-detection `(n_det, embed_dim)`.
+    pub fn find(&mut self, embeddings: ArrayView2<f32>) -> Vec<usize> {
+        let n_detections = embeddings.nrows();
         // usize::MAX sentinel: unmatched detections are assigned a new person below.
         let mut ids: Vec<usize> = vec![usize::MAX; n_detections];
 
         if self.n_persons > 0 {
-            let similarity = self.active_embeddings().dot(embeddings);
+            // active: (n_persons, embed_dim) · embeddings.t(): (embed_dim, n_det) → (n_persons, n_det)
+            let similarity = self.active_embeddings().dot(&embeddings.t());
             let n_persons = self.n_persons;
 
             #[allow(clippy::cast_possible_truncation)]
@@ -104,7 +105,7 @@ impl IdentityGallery {
                         let det = assignments[person];
                         if det < n_detections && matrix[(person, det)] < BLOCKED {
                             let sim = similarity[(person, det)];
-                            self.ema_update(person, embeddings.column(det), sim);
+                            self.ema_update(person, embeddings.row(det), sim);
                             self.last_similarity[person] = sim;
                             ids[det] = person;
                         }
@@ -118,7 +119,7 @@ impl IdentityGallery {
                         let person = assignments[det];
                         if person < n_persons && matrix[(det, person)] < BLOCKED {
                             let sim = similarity[(person, det)];
-                            self.ema_update(person, embeddings.column(det), sim);
+                            self.ema_update(person, embeddings.row(det), sim);
                             self.last_similarity[person] = sim;
                             ids[det] = person;
                         }
@@ -138,7 +139,7 @@ impl IdentityGallery {
             for (k, &det) in unmatched.iter().enumerate() {
                 let new_person = self.n_persons + k;
                 ids[det] = new_person;
-                self.embeddings_buf.row_mut(new_person).assign(&embeddings.column(det));
+                self.embeddings_buf.row_mut(new_person).assign(&embeddings.row(det));
                 new_sim[new_person] = f32::NAN;
             }
             self.n_persons += new_count;
@@ -148,17 +149,17 @@ impl IdentityGallery {
         ids
     }
 
-    /// Update known persons' embeddings via similarity-weighted EMA.
-    pub fn update(&mut self, person_ids: &[usize], embeddings: &Array2<f32>) {
+    /// Update known persons' embeddings; `embeddings` is row-per-detection `(n_det, embed_dim)`.
+    pub fn update(&mut self, person_ids: &[usize], embeddings: ArrayView2<f32>) {
         for (k, &person_id) in person_ids.iter().enumerate() {
             let sim = if self.n_persons > 0 && person_id < self.n_persons {
                 let row = self.embeddings_buf.row(person_id);
-                let col = embeddings.column(k);
-                row.dot(&col)
+                let emb_row = embeddings.row(k);
+                row.dot(&emb_row)
             } else {
                 0.0
             };
-            self.ema_update(person_id, embeddings.column(k), sim);
+            self.ema_update(person_id, embeddings.row(k), sim);
             if person_id < self.last_similarity.len() {
                 self.last_similarity[person_id] = sim;
             }
@@ -193,8 +194,8 @@ mod tests {
         v
     }
 
-    fn col(v: &Array1<f32>) -> Array2<f32> {
-        v.view().insert_axis(Axis(1)).to_owned()
+    fn row(v: &Array1<f32>) -> Array2<f32> {
+        v.view().insert_axis(Axis(0)).to_owned()
     }
 
     fn near_e0() -> Array1<f32> {
@@ -212,15 +213,15 @@ mod tests {
     #[test]
     fn test_gallery_find_creates_new_person() {
         let mut gallery = IdentityGallery::new(0.6, 0.2, DIM);
-        assert_eq!(gallery.find(&col(&basis(0))), vec![0]);
+        assert_eq!(gallery.find(row(&basis(0)).view()), vec![0]);
         assert_eq!(gallery.person_count(), 1);
     }
 
     #[test]
     fn test_gallery_find_different_embeddings_create_different_persons() {
         let mut gallery = IdentityGallery::new(0.6, 0.2, DIM);
-        let p1 = gallery.find(&col(&basis(0)))[0];
-        let p2 = gallery.find(&col(&basis(1)))[0];
+        let p1 = gallery.find(row(&basis(0)).view())[0];
+        let p2 = gallery.find(row(&basis(1)).view())[0];
         assert_ne!(p1, p2);
         assert_eq!(gallery.person_count(), 2);
     }
@@ -229,14 +230,14 @@ mod tests {
     fn test_gallery_find_same_embedding_returns_same_person() {
         let mut gallery = IdentityGallery::new(0.6, 0.2, DIM);
         let e0 = basis(0);
-        assert_eq!(gallery.find(&col(&e0))[0], gallery.find(&col(&e0))[0]);
+        assert_eq!(gallery.find(row(&e0).view())[0], gallery.find(row(&e0).view())[0]);
     }
 
     #[test]
     fn test_gallery_find_similar_embedding_matches_existing_person() {
         let mut gallery = IdentityGallery::new(0.5, 0.2, DIM);
-        gallery.find(&col(&basis(0)));
-        assert_eq!(gallery.find(&col(&near_e0()))[0], 0);
+        gallery.find(row(&basis(0)).view());
+        assert_eq!(gallery.find(row(&near_e0()).view())[0], 0);
         assert_eq!(gallery.person_count(), 1);
     }
 
@@ -244,8 +245,8 @@ mod tests {
     fn test_gallery_find_returns_same_person_after_gap() {
         let mut gallery = IdentityGallery::new(0.5, 0.2, DIM);
         let e0 = basis(0);
-        let first = gallery.find(&col(&e0))[0];
-        let second = gallery.find(&col(&e0))[0];
+        let first = gallery.find(row(&e0).view())[0];
+        let second = gallery.find(row(&e0).view())[0];
         assert_eq!(first, second);
         assert_eq!(gallery.person_count(), 1);
     }
@@ -253,14 +254,14 @@ mod tests {
     #[test]
     fn test_gallery_find_does_not_assign_same_person_twice_in_one_frame() {
         let mut gallery = IdentityGallery::new(0.5, 0.2, DIM);
-        gallery.find(&col(&basis(0)));
+        gallery.find(row(&basis(0)).view());
 
         let both = ndarray::concatenate(
-            Axis(1),
-            &[col(&near_e0()).view(), col(&near_e0_b()).view()],
+            Axis(0),
+            &[row(&near_e0()).view(), row(&near_e0_b()).view()],
         ).unwrap();
 
-        let person_ids = gallery.find(&both);
+        let person_ids = gallery.find(both.view());
         assert_eq!(person_ids[0], 0, "first detection should match person 0");
         assert_ne!(person_ids[1], 0, "second detection should be a new person");
         assert_ne!(person_ids[0], person_ids[1]);
@@ -270,7 +271,7 @@ mod tests {
     fn test_gallery_grows_beyond_initial_capacity() {
         let mut gallery = IdentityGallery::new(0.6, 0.2, DIM);
         for i in 0..INITIAL_CAPACITY + 4 {
-            gallery.find(&col(&basis(i)));
+            gallery.find(row(&basis(i)).view());
         }
         assert_eq!(gallery.person_count(), INITIAL_CAPACITY + 4);
     }
