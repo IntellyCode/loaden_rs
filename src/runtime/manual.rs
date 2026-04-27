@@ -10,8 +10,7 @@ use tracing::{info, warn};
 use crate::config::Config;
 use crate::hardware::HardwareContext;
 use crate::input::{Controller, ControllerSignal};
-use crate::instructions::{BaseDriverActions, InstructionQueue};
-use crate::instructions::base_driver::Stop;
+use crate::instructions::{BaseDriverActions, BaseDriverInstr, InstructionQueue};
 use crate::motion::drivers::BaseDriver;
 use crate::parallel::{
     BaseDriverOperation, Capabilities, Context, ControllerOperation, OperationRunner,
@@ -133,7 +132,7 @@ impl ManualRobot {
         }
 
         let mut stop_intent = Intent::new();
-        stop_intent.insert(self.base_op_id.clone(), vec![Box::new(Stop::new())]);
+        stop_intent.insert(self.base_op_id.clone(), vec![BaseDriverInstr::Stop { done: false }]);
         let _ = self.executor.execute(stop_intent);
         if sleep_dur > Duration::ZERO { thread::sleep(sleep_dur); }
 

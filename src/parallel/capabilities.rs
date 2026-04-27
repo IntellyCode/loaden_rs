@@ -12,8 +12,8 @@ pub type Capabilities = HashMap<String, Arc<BaseDriverOperation>>;
 mod tests {
     use super::*;
     use crate::instructions::BaseDriverActions;
+    use crate::instructions::BaseDriverInstr;
     use crate::parallel::input_operation::InputSink;
-    use crate::instructions::base_driver::Straight;
 
     struct NullDriver;
 
@@ -35,7 +35,7 @@ mod tests {
         let mut caps: Capabilities = HashMap::new();
         caps.insert("0".to_string(), Arc::clone(&op));
         let retrieved = caps.get("0").expect("should find operation under key '0'");
-        retrieved.put(Box::new(Straight::new(10.0)));
+        retrieved.put(BaseDriverInstr::Straight { value: 10.0, done: false });
         assert_eq!(retrieved.instruction_queue.len(), 1);
     }
 

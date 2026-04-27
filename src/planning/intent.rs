@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::instructions::BaseDriverInstruction;
+use crate::instructions::BaseDriverInstr;
 
 /// Mapping from robot-component ID to a list of instructions for that component.
-pub type Intent = HashMap<String, Vec<Box<dyn BaseDriverInstruction>>>;
+pub type Intent = HashMap<String, Vec<BaseDriverInstr>>;

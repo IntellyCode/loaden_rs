@@ -2,8 +2,7 @@
 
 use std::collections::HashMap;
 
-use crate::instructions::base_driver::{Rotate, Stop, Straight, Strafe};
-use crate::instructions::BaseDriverInstruction;
+use crate::instructions::BaseDriverInstr;
 use crate::planning::Intent;
 
 /// Dead-band threshold: axis values below this magnitude are treated as zero.
@@ -33,8 +32,8 @@ impl ManualPlanner {
     }
 
     #[allow(clippy::float_cmp)]
-    fn base_instructions(snapshot: &HashMap<String, Option<f64>>) -> Vec<Box<dyn BaseDriverInstruction>> {
-        let mut instructions: Vec<Box<dyn BaseDriverInstruction>> = Vec::new();
+    fn base_instructions(snapshot: &HashMap<String, Option<f64>>) -> Vec<BaseDriverInstr> {
+        let mut instructions: Vec<BaseDriverInstr> = Vec::new();
         let mut all_zero = true;
         let mut ltb: usize = 0;
 
@@ -46,7 +45,7 @@ impl ManualPlanner {
             };
 
             if *key == "x_button" && value == 1.0 {
-                instructions.push(Box::new(Stop::new()));
+                instructions.push(BaseDriverInstr::Stop { done: false });
                 all_zero = false;
                 break;
             } else if *key == "left_thumb_button" {
@@ -59,17 +58,17 @@ impl ManualPlanner {
 
             match *key {
                 "left_stick_x" => instructions.push(if ltb == 0 {
-                    Box::new(Strafe::new(value))
+                    BaseDriverInstr::Strafe { value, done: false }
                 } else {
-                    Box::new(Rotate::new(value))
+                    BaseDriverInstr::Rotate { value, done: false }
                 }),
-                "left_stick_y" => instructions.push(Box::new(Straight::new(value))),
+                "left_stick_y" => instructions.push(BaseDriverInstr::Straight { value, done: false }),
                 _ => {}
             }
         }
 
         if all_zero {
-            instructions.push(Box::new(Straight::new(0.0)));
+            instructions.push(BaseDriverInstr::Straight { value: 0.0, done: false });
         }
 
         instructions

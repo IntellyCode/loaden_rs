@@ -4,18 +4,17 @@ use std::sync::{Arc, Mutex};
 
 use tracing::{debug, info};
 
-use crate::instructions::{BaseDriverActions, BaseDriverInstruction, EmptyInstruction,
-                            InstructionQueue};
+use crate::instructions::{BaseDriverActions, BaseDriverInstr, InstructionQueue};
 use crate::parallel::input_operation::InputSink;
 use crate::parallel::operation::Operation;
 
-/// Drains `BaseDriverInstruction`s and executes them against a `BaseDriverActions` impl.
+/// Drains `BaseDriverInstr`s and executes them against a `BaseDriverActions` impl.
 pub struct BaseDriverOperation {
     /// Backing driver (e.g. `BaseDriver`).
     pub driver: Arc<Mutex<Box<dyn BaseDriverActions + Send>>>,
     /// Single-slot queue — always keeps the latest instruction.
     pub instruction_queue: Arc<InstructionQueue>,
-    current_instruction: Box<dyn BaseDriverInstruction>,
+    current_instruction: BaseDriverInstr,
     name: String,
 }
 
@@ -27,7 +26,7 @@ impl BaseDriverOperation {
         Self {
             driver: Arc::new(Mutex::new(driver)),
             instruction_queue: Arc::new(InstructionQueue::new(1)),
-            current_instruction: Box::new(EmptyInstruction::new()),
+            current_instruction: BaseDriverInstr::Empty,
             name,
         }
     }
@@ -42,7 +41,7 @@ impl BaseDriverOperation {
         Self {
             driver,
             instruction_queue: Arc::new(InstructionQueue::new(1)),
-            current_instruction: Box::new(EmptyInstruction::new()),
+            current_instruction: BaseDriverInstr::Empty,
             name,
         }
     }
@@ -55,7 +54,7 @@ impl BaseDriverOperation {
     ) -> Self {
         let name = name.into();
         info!(name = %name, "BaseDriverOperation created (shared state)");
-        Self { driver, instruction_queue: queue, current_instruction: Box::new(EmptyInstruction::new()), name }
+        Self { driver, instruction_queue: queue, current_instruction: BaseDriverInstr::Empty, name }
     }
 
     /// Return a clone of the queue handle.
@@ -66,7 +65,7 @@ impl BaseDriverOperation {
 }
 
 impl InputSink for BaseDriverOperation {
-    fn put(&self, instruction: Box<dyn BaseDriverInstruction>) {
+    fn put(&self, instruction: BaseDriverInstr) {
         self.instruction_queue.put(instruction);
     }
 }
@@ -103,7 +102,6 @@ impl Operation for BaseDriverOperation {
 #[allow(clippy::float_cmp)]
 mod tests {
     use super::*;
-    use crate::instructions::base_driver::{Rotate, Straight, Strafe};
     use std::sync::{Arc, Mutex};
 
     type SpySink = Arc<Mutex<Vec<(String, f64)>>>;
@@ -135,7 +133,7 @@ mod tests {
     #[test]
     fn test_base_driver_operation_executes_instruction() {
         let (mut op, log) = make_op();
-        op.put(Box::new(Straight::new(10.0)));
+        op.put(BaseDriverInstr::Straight { value: 10.0, done: false });
         op.run_loop();
         op.run_loop();
         assert_eq!(*log.lock().unwrap(), vec![("straight".to_string(), 10.0)]);
@@ -144,8 +142,8 @@ mod tests {
     #[test]
     fn test_base_driver_operation_keeps_latest_instruction_when_backlogged() {
         let (mut op, log) = make_op();
-        op.put(Box::new(Straight::new(10.0)));
-        op.put(Box::new(Rotate::new(30.0)));
+        op.put(BaseDriverInstr::Straight { value: 10.0, done: false });
+        op.put(BaseDriverInstr::Rotate { value: 30.0, done: false });
         op.run_loop();
         op.run_loop();
         let guard = log.lock().unwrap();
@@ -158,7 +156,7 @@ mod tests {
     fn test_input_sink_put_reaches_queue() {
         let (mut op, log) = make_op();
         let sink: &dyn InputSink = &op;
-        sink.put(Box::new(Strafe::new(50.0)));
+        sink.put(BaseDriverInstr::Strafe { value: 50.0, done: false });
         op.run_loop();
         op.run_loop();
         assert_eq!(*log.lock().unwrap(), vec![("strafe".to_string(), 50.0)]);

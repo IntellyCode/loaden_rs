@@ -1,7 +1,7 @@
-//! Instruction system: `BaseDriverInstruction` trait, `InstructionQueue`, `EmptyInstruction`.
-//!
-//! Only one driver kind (BaseDriver) is in the runtime path; arm_driver is not ported.
+//! Instruction system: `BaseDriverInstr` enum and `InstructionQueue`.
 pub mod base_driver;
+
+pub use base_driver::BaseDriverInstr;
 
 use std::collections::VecDeque;
 use std::sync::{Condvar, Mutex};
@@ -15,17 +15,9 @@ pub trait BaseDriverActions: Send {
     fn set_speeds(&mut self, fl: f64, fr: f64, bl: f64, br: f64);
 }
 
-/// Trait for instructions targeting a `BaseDriver`.
-pub trait BaseDriverInstruction: std::fmt::Debug + Send + Sync {
-    fn execute(&mut self, driver: &mut dyn BaseDriverActions);
-    fn is_done(&self) -> bool;
-    /// Short display name for logging.
-    fn name(&self) -> &'static str;
-}
-
 /// Thread-safe FIFO queue; evicts the oldest item when full (non-zero `maxsize`).
 pub struct InstructionQueue {
-    inner: Mutex<VecDeque<Box<dyn BaseDriverInstruction>>>,
+    inner: Mutex<VecDeque<BaseDriverInstr>>,
     not_empty: Condvar,
     maxsize: usize,
 }
@@ -38,7 +30,7 @@ impl InstructionQueue {
     }
 
     /// Enqueue; evicts oldest if full.
-    pub fn put(&self, item: Box<dyn BaseDriverInstruction>) {
+    pub fn put(&self, item: BaseDriverInstr) {
         let mut g = self.inner.lock().expect("instruction queue mutex poisoned");
         if self.maxsize > 0 { while g.len() >= self.maxsize { g.pop_front(); } }
         g.push_back(item);
@@ -46,7 +38,7 @@ impl InstructionQueue {
     }
 
     /// Block until an item is available.
-    pub fn get_blocking(&self) -> Box<dyn BaseDriverInstruction> {
+    pub fn get_blocking(&self) -> BaseDriverInstr {
         let mut g = self.inner.lock().expect("instruction queue mutex poisoned");
         loop {
             if let Some(item) = g.pop_front() { return item; }
@@ -55,7 +47,7 @@ impl InstructionQueue {
     }
 
     /// Return next item immediately, or `None` if empty.
-    pub fn get_nowait(&self) -> Option<Box<dyn BaseDriverInstruction>> {
+    pub fn get_nowait(&self) -> Option<BaseDriverInstr> {
         self.inner.lock().expect("instruction queue mutex poisoned").pop_front()
     }
 
@@ -66,21 +58,6 @@ impl InstructionQueue {
     }
 
     pub fn is_empty(&self) -> bool { self.len() == 0 }
-}
-
-/// No-op instruction; completes on first `execute`.
-#[derive(Debug, Default)]
-pub struct EmptyInstruction { was_executed: bool }
-
-impl EmptyInstruction {
-    #[must_use]
-    pub fn new() -> Self { Self { was_executed: false } }
-}
-
-impl BaseDriverInstruction for EmptyInstruction {
-    fn execute(&mut self, _driver: &mut dyn BaseDriverActions) { self.was_executed = true; }
-    fn is_done(&self) -> bool { self.was_executed }
-    fn name(&self) -> &'static str { "EmptyInstruction" }
 }
 
 #[cfg(test)]
@@ -99,20 +76,22 @@ mod tests {
 
     #[test]
     fn test_empty_instruction_not_done_before_execute() {
-        assert!(!EmptyInstruction::new().is_done());
+        let mut instr = BaseDriverInstr::Stop { done: false };
+        assert!(!instr.is_done());
+        instr.execute(&mut NullDriver);
+        assert!(instr.is_done());
     }
 
     #[test]
     fn test_empty_instruction_done_after_execute() {
-        let mut instr = EmptyInstruction::new();
-        instr.execute(&mut NullDriver);
+        let instr = BaseDriverInstr::Empty;
         assert!(instr.is_done());
     }
 
     #[test]
     fn test_queue_put_and_get_nowait() {
         let q = InstructionQueue::new(10);
-        q.put(Box::new(EmptyInstruction::new()));
+        q.put(BaseDriverInstr::Empty);
         assert_eq!(q.len(), 1);
         assert!(q.get_nowait().is_some());
         assert_eq!(q.len(), 0);
@@ -126,17 +105,16 @@ mod tests {
     #[test]
     fn test_queue_get_blocking_returns_item() {
         let q = Arc::new(InstructionQueue::new(5));
-        q.put(Box::new(EmptyInstruction::new()));
-        assert_eq!(q.get_blocking().name(), "EmptyInstruction");
+        q.put(BaseDriverInstr::Empty);
+        assert_eq!(q.get_blocking().name(), "Empty");
     }
 
     #[test]
     fn test_queue_evicts_oldest_when_full() {
-        use crate::instructions::base_driver::Rotate;
         let q = InstructionQueue::new(2);
-        q.put(Box::new(Rotate::new(10.0)));
-        q.put(Box::new(Rotate::new(20.0)));
-        q.put(Box::new(Rotate::new(30.0)));
+        q.put(BaseDriverInstr::Rotate { value: 10.0, done: false });
+        q.put(BaseDriverInstr::Rotate { value: 20.0, done: false });
+        q.put(BaseDriverInstr::Rotate { value: 30.0, done: false });
         assert_eq!(q.len(), 2);
         assert_eq!(q.get_nowait().unwrap().name(), "Rotate");
     }
@@ -144,8 +122,8 @@ mod tests {
     #[test]
     fn test_queue_get_blocking() {
         let q = Arc::new(InstructionQueue::new(5));
-        q.put(Box::new(EmptyInstruction::new()));
-        assert_eq!(q.get_blocking().name(), "EmptyInstruction");
+        q.put(BaseDriverInstr::Empty);
+        assert_eq!(q.get_blocking().name(), "Empty");
     }
 
     #[test]
@@ -156,9 +134,9 @@ mod tests {
         let qc = Arc::clone(&q);
         let handle = thread::spawn(move || {
             thread::sleep(Duration::from_millis(20));
-            qc.put(Box::new(EmptyInstruction::new()));
+            qc.put(BaseDriverInstr::Empty);
         });
-        assert_eq!(q.get_blocking().name(), "EmptyInstruction");
+        assert_eq!(q.get_blocking().name(), "Empty");
         handle.join().unwrap();
     }
 }
