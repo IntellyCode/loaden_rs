@@ -4,7 +4,9 @@
     clippy::cast_sign_loss,
 )]
 
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::fmt::Write as FmtWrite;
 use std::sync::Arc;
 
 use crate::config::VisionProcessorSchema;
@@ -32,6 +34,10 @@ pub struct VisionSnapshot {
 /// Thin vision processor: extracts per-track depth and packs bbox corners; no VFH.
 pub struct VisionProcessor {
     depth_analyzer: DepthFromPercentileAvg,
+    /// Scratch buffer for the tab key string, reused every frame to avoid per-track allocations.
+    tab_key_buf: RefCell<String>,
+    /// Scratch buffer for the tab value string, reused every frame to avoid per-track allocations.
+    tab_val_buf: RefCell<String>,
 }
 
 impl VisionProcessor {
@@ -40,7 +46,11 @@ impl VisionProcessor {
     pub fn new(_schema: &VisionProcessorSchema) -> Self {
         let depth_analyzer = DepthFromPercentileAvg::new(0.15, 0.35)
             .expect("hardcoded depth percentile bounds are valid");
-        Self { depth_analyzer }
+        Self {
+            depth_analyzer,
+            tab_key_buf: RefCell::new(String::with_capacity(40)),
+            tab_val_buf: RefCell::new(String::with_capacity(8)),
+        }
     }
 }
 
@@ -59,7 +69,15 @@ impl DataProcessor<(Arc<DepthFrame>, &ndarray::Array2<f32>), VisionSnapshot> for
                 FramePoint { x: x1 as i32, y: y1 as i32 },
                 FramePoint { x: x2 as i32, y: y2 as i32 },
             );
-            crate::logs::tab(&format!("VisionProcessor:depth_id_{person_id}"), &format!("{:.3}", camera_point.depth));
+            {
+                let mut k = self.tab_key_buf.borrow_mut();
+                let mut v = self.tab_val_buf.borrow_mut();
+                k.clear();
+                v.clear();
+                let _ = write!(&mut *k, "VisionProcessor:depth_id_{person_id}");
+                let _ = write!(&mut *v, "{:.3}", camera_point.depth);
+                crate::logs::tab(&k, &v);
+            }
 
             (person_id, TrackedPerson {
                 person_id,
