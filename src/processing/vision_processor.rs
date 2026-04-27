@@ -55,13 +55,13 @@ impl VisionProcessor {
 }
 
 impl DataProcessor<(Arc<DepthFrame>, &ndarray::Array2<f32>), VisionSnapshot> for VisionProcessor {
-    /// Extract depth per track; return bbox corners + depth for each person.
+    /// Extract depth per track; accepts ByteTrack-native `[x1,y1,x2,y2,id]` column order.
     #[allow(clippy::cast_possible_truncation)]
     fn process(&self, payload: (Arc<DepthFrame>, &ndarray::Array2<f32>)) -> VisionSnapshot {
         let (depth_frame, tracks) = payload;
 
         let persons: HashMap<i32, TrackedPerson> = tracks.outer_iter().map(|row| {
-            let (y1, x1, y2, x2) = (row[0], row[1], row[2], row[3]);
+            let (x1, y1, x2, y2) = (row[0], row[1], row[2], row[3]);
             let person_id = row[4] as i32;
 
             let camera_point = self.depth_analyzer.extract_depth(
@@ -102,9 +102,9 @@ mod tests {
         VisionProcessor::new(&VisionProcessorSchema::default())
     }
 
-    fn single_track(y1: f32, x1: f32, y2: f32, x2: f32, id: f32) -> ndarray::Array2<f32> {
+    fn single_track(x1: f32, y1: f32, x2: f32, y2: f32, id: f32) -> ndarray::Array2<f32> {
         let mut t = ndarray::Array2::<f32>::zeros((1, 5));
-        t[[0,0]] = y1; t[[0,1]] = x1; t[[0,2]] = y2; t[[0,3]] = x2; t[[0,4]] = id;
+        t[[0,0]] = x1; t[[0,1]] = y1; t[[0,2]] = x2; t[[0,3]] = y2; t[[0,4]] = id;
         t
     }
 
@@ -121,7 +121,7 @@ mod tests {
     fn test_vision_processor_single_track_returns_bbox_and_depth() {
         let processor = make_processor();
         let depth_frame = Arc::new(DepthFrame::new(ndarray::Array2::<u16>::from_elem((48, 64), 2000u16)));
-        let snap = processor.process((depth_frame, &single_track(10.0, 20.0, 30.0, 40.0, 1.0)));
+        let snap = processor.process((depth_frame, &single_track(20.0, 10.0, 40.0, 30.0, 1.0)));
         let person = snap.tracks[&1];
         assert_eq!(person.person_id, 1);
         assert_eq!(person.bbox.0, FramePoint { x: 20, y: 10 });
