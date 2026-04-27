@@ -1,4 +1,4 @@
-//! Crop + resize person detections for OSNet ReID; f32/u32 casts safe within ≤4K frame bounds.
+//! Crop + resize person detections for OSNet ReID; f32/u32 casts safe within <=4K frame bounds.
 #![allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 
 use image::{RgbImage, imageops};
@@ -22,6 +22,8 @@ impl ReIDPreprocessor {
         let n = boxes.nrows();
         let mut out = Array4::<u8>::zeros((n, TARGET_HEIGHT as usize, TARGET_WIDTH as usize, 3));
         let (frame_w, frame_h) = frame.dimensions();
+        let out_slice = out.as_slice_mut().expect("contiguous");
+        let crop_size = (TARGET_HEIGHT * TARGET_WIDTH * 3) as usize;
         for i in 0..n {
             let x1 = (boxes[[i, 0]] as u32).clamp(0, frame_w.saturating_sub(1));
             let y1 = (boxes[[i, 1]] as u32).clamp(0, frame_h.saturating_sub(1));
@@ -29,16 +31,10 @@ impl ReIDPreprocessor {
             let y2 = (boxes[[i, 3]] as u32).clamp(y1, frame_h);
             let (crop_w, crop_h) = (x2 - x1, y2 - y1);
             if crop_w == 0 || crop_h == 0 { continue; }
-            let crop = sub_image(frame, x1, y1, crop_w, crop_h);
-            let resized = imageops::resize(&crop, TARGET_WIDTH, TARGET_HEIGHT, imageops::FilterType::Triangle);
-            for y in 0..(TARGET_HEIGHT as usize) {
-                for x in 0..(TARGET_WIDTH as usize) {
-                    let px = resized.get_pixel(x as u32, y as u32);
-                    out[[i, y, x, 0]] = px[0];
-                    out[[i, y, x, 1]] = px[1];
-                    out[[i, y, x, 2]] = px[2];
-                }
-            }
+            let crop_view = imageops::crop_imm(frame, x1, y1, crop_w, crop_h);
+            let resized = imageops::resize(&*crop_view, TARGET_WIDTH, TARGET_HEIGHT, imageops::FilterType::Triangle);
+            let i_offset = i * crop_size;
+            out_slice[i_offset..i_offset + crop_size].copy_from_slice(resized.as_raw());
         }
         out
     }
@@ -46,16 +42,6 @@ impl ReIDPreprocessor {
 
 impl Default for ReIDPreprocessor {
     fn default() -> Self { Self::new() }
-}
-
-fn sub_image(frame: &RgbImage, x: u32, y: u32, w: u32, h: u32) -> RgbImage {
-    let mut crop = RgbImage::new(w, h);
-    for cy in 0..h {
-        for cx in 0..w {
-            crop.put_pixel(cx, cy, *frame.get_pixel(x + cx, y + cy));
-        }
-    }
-    crop
 }
 
 #[cfg(test)]

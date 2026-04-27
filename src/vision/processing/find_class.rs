@@ -1,3 +1,5 @@
+use std::cell::RefCell;
+
 use ndarray::Array2;
 
 use crate::processing::DataProcessor;
@@ -6,12 +8,13 @@ use crate::processing::DataProcessor;
 pub struct FindClass {
     pub class_id: usize,
     pub min_conf: f32,
+    scratch: RefCell<Vec<f32>>,
 }
 
 impl FindClass {
     #[must_use]
     pub fn new(class_id: usize, min_conf: f32) -> Self {
-        Self { class_id, min_conf }
+        Self { class_id, min_conf, scratch: RefCell::new(Vec::new()) }
     }
 }
 
@@ -19,21 +22,26 @@ impl DataProcessor<&[Array2<f32>], Array2<f32>> for FindClass {
     fn process(&self, res: &[Array2<f32>]) -> Array2<f32> {
         let class_dets = &res[self.class_id];
         let min_conf = self.min_conf;
+        let ncols = class_dets.ncols();
 
-        let rows: Vec<_> = class_dets
-            .rows()
-            .into_iter()
-            .filter(|row| row[4] >= min_conf)
-            .collect();
+        if ncols == 0 || class_dets.nrows() == 0 {
+            return Array2::zeros((0, ncols));
+        }
 
-        if rows.is_empty() {
-            // Return empty array with the same number of columns.
-            let ncols = class_dets.ncols();
+        let mut scratch = self.scratch.borrow_mut();
+        scratch.clear();
+        let mut count = 0usize;
+        for row in class_dets.rows() {
+            if row[4] >= min_conf {
+                scratch.extend_from_slice(row.as_slice().expect("contiguous"));
+                count += 1;
+            }
+        }
+
+        if count == 0 {
             Array2::zeros((0, ncols))
         } else {
-            let ncols = rows[0].len();
-            let flat: Vec<f32> = rows.iter().flat_map(|r| r.iter().copied()).collect();
-            Array2::from_shape_vec((rows.len(), ncols), flat)
+            Array2::from_shape_vec((count, ncols), scratch.clone())
                 .expect("shape is consistent by construction")
         }
     }
