@@ -119,9 +119,9 @@ pub fn vfh_histogram_kernel(
         histogram_usable_view[i] = histogram[3 + i];
     }
 
-    let usable: Vec<f32> = histogram_usable_view.iter().copied().collect();
-    let min_avg = mean_three_smallest(&usable);
-    let max_avg = mean_three_largest(&usable);
+    let usable_slice = histogram_usable_view.as_slice().expect("histogram_usable_view contiguous");
+    let min_avg = mean_three_smallest(usable_slice);
+    let max_avg = mean_three_largest(usable_slice);
     (min_avg, max_avg, max_avg - min_avg)
 }
 
