@@ -44,7 +44,7 @@ impl InferenceModel for OnnxInferenceModel {
 
         let float_input: Array<f32, IxDyn> = input.mapv(f32::from);
         let shape: Vec<usize> = float_input.shape().to_vec();
-        let data: Vec<f32> = float_input.as_standard_layout().into_owned().into_raw_vec_and_offset().0;
+        let data: Vec<f32> = float_input.into_raw_vec_and_offset().0;
         let tensor = Tensor::<f32>::from_array((shape, data))?;
         let outputs = self.session.run(ort::inputs![self.input_name.as_str() => tensor])?;
 
