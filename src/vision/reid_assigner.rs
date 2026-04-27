@@ -186,18 +186,19 @@ impl ReIdAssigner {
         // quality mask for all tracks
         let quality_mask = self.compute_quality_mask(tracks, rgb_image.height(), rgb_image.width());
 
-        // Find new persons (pid == -1 and close)
+        // Build O(1) reverse map: global_index → close_pos (usize::MAX = not in close set).
+        let mut gi_to_close = vec![usize::MAX; n];
+        for (cp, &gi) in close_indices.iter().enumerate() {
+            gi_to_close[gi] = cp;
+        }
+
+        // Find new persons (pid == -1 and close); close_pos resolved via gi_to_close.
         let new_global_indices: Vec<usize> = (0..n)
             .filter(|&i| close_mask[i] && person_ids[i] == -1)
             .collect();
         if !new_global_indices.is_empty() {
-            // map global index → close_index position
-            let close_pos: Vec<usize> = new_global_indices
-                .iter()
-                .map(|&gi| close_indices.iter().position(|&ci| ci == gi).unwrap())
-                .collect();
             let new_cols = Array2::from_shape_fn((embed_dim, new_global_indices.len()), |(r, c)| {
-                ecol[[r, close_pos[c]]]
+                ecol[[r, gi_to_close[new_global_indices[c]]]]
             });
             let found = self.gallery.find(&new_cols);
             for (k, &gi) in new_global_indices.iter().enumerate() {
@@ -208,18 +209,14 @@ impl ReIdAssigner {
             self.active_tracks.assign_batch(&new_pids, &new_tids);
         }
 
-        // Update known persons that pass quality gate
+        // Update known persons that pass quality gate; close_pos resolved via gi_to_close.
         let known_update_indices: Vec<usize> = (0..n)
             .filter(|&i| close_mask[i] && person_ids[i] != -1 && quality_mask[i])
             .collect();
         if !known_update_indices.is_empty() {
-            let close_pos: Vec<usize> = known_update_indices
-                .iter()
-                .map(|&gi| close_indices.iter().position(|&ci| ci == gi).unwrap())
-                .collect();
             let pids: Vec<usize> = known_update_indices.iter().map(|&i| person_ids[i] as usize).collect();
             let upd_cols = Array2::from_shape_fn((embed_dim, known_update_indices.len()), |(r, c)| {
-                ecol[[r, close_pos[c]]]
+                ecol[[r, gi_to_close[known_update_indices[c]]]]
             });
             self.gallery.update(&pids, &upd_cols);
         }
