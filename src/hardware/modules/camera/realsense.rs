@@ -57,6 +57,13 @@ impl Default for RealSenseCamera {
     }
 }
 
+// SAFETY: All mutable state inside `RealSenseCamera` is guarded by a `Mutex`, so the struct
+// can safely be sent across threads and shared by reference.  The underlying librealsense2
+// C API is documented as thread-safe; `realsense-rust 1.3` simply does not propagate that
+// guarantee to `Align` (and similar processing-block wrappers) via `Send`/`Sync` impls.
+unsafe impl Send for RealSenseCamera {}
+unsafe impl Sync for RealSenseCamera {}
+
 impl Camera for RealSenseCamera {
     /// Configure and start the RealSense pipeline. Panics if no device is connected.
     fn setup(&mut self, _device: &str, width: u32, height: u32, fps: u32) {
