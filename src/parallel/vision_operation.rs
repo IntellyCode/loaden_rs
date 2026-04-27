@@ -130,6 +130,7 @@ impl VisionOperation {
     fn run_real(&mut self, p: &mut RealPipeline) {
         let t0 = Instant::now();
         let (color_frame, depth_frame): (ColorFrame, DepthFrame) = self.hw.camera().read();
+        let depth_arc = Arc::new(depth_frame);
         let t_camera = Instant::now();
 
         let rgb_image = Self::color_to_rgb_image(&color_frame);
@@ -142,7 +143,7 @@ impl VisionOperation {
         self.profile.record("tracking", t_tracking.duration_since(t_arrays).as_secs_f64());
 
         let reid_tracks = if tracks.nrows() > 0 {
-            let (person_ids, _depths) = p.reid.assign(&rgb_image, &tracks, &depth_frame.data);
+            let (person_ids, _depths) = p.reid.assign(&rgb_image, &tracks, &depth_arc.data);
             let mut rt = tracks;
             for (i, pid) in person_ids.iter().enumerate() {
                 rt[[i, 4]] = *pid as f32;
@@ -155,7 +156,7 @@ impl VisionOperation {
         self.profile.record("reid",  t_reid.duration_since(t_tracking).as_secs_f64());
         self.profile.record("total", t_reid.duration_since(t0).as_secs_f64());
 
-        self.context.write(run_vision_processor(&p.vision_processor, &depth_frame, &reid_tracks));
+        self.context.write(run_vision_processor(&p.vision_processor, depth_arc, &reid_tracks));
         if let Some(rec) = &mut self.recording { rec.write(&rgb_image); }
         debug!(n_tracks = reid_tracks.nrows(), "VisionOperation: frame processed");
 
@@ -164,7 +165,7 @@ impl VisionOperation {
 }
 
 /// Reorder ByteTrack output `[x1,y1,x2,y2,id,...]` → `[y1,x1,y2,x2,id]` and run VisionProcessor.
-fn run_vision_processor(vp: &VisionProcessor, depth_frame: &DepthFrame, tracks: &Array2<f32>) -> VisionSnapshot {
+fn run_vision_processor(vp: &VisionProcessor, depth_frame: Arc<crate::hardware::camera::DepthFrame>, tracks: &Array2<f32>) -> VisionSnapshot {
     let n = tracks.nrows();
     if n == 0 { return vp.process((depth_frame, &Array2::<f32>::zeros((0, 5)))); }
     let reordered = Array2::from_shape_fn((n, 5), |(i, j)| match j {
@@ -181,7 +182,7 @@ impl Operation for VisionOperation {
     fn run_loop(&mut self) -> bool {
         match self.pipeline.take() {
             None => {
-                let stub_frame = DepthFrame::new(ndarray::Array2::<u16>::zeros((1, 1)));
+                let stub_frame = Arc::new(DepthFrame::new(ndarray::Array2::<u16>::zeros((1, 1))));
                 self.context.write(VisionSnapshot { depth_frame: stub_frame, tracks: HashMap::new() });
                 true
             }
