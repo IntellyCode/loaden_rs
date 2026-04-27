@@ -47,7 +47,7 @@ impl VisionProfile {
     }
 
     /// Emit tab entries if the interval has been reached, then reset.
-    fn emit_if_due(&mut self, _op_name: &str) {
+    fn emit_if_due(&mut self) {
         self.frame_count += 1;
         if self.frame_count < self.interval {
             return;
@@ -260,7 +260,7 @@ impl VisionOperation {
         let t_tracking = Instant::now();
         let reid_tracks = if tracks.nrows() > 0 {
             let pids = Self::person_ids_for_tracks(p, &mut self.frame_index, &rgb_image, &tracks);
-            let mut rt = tracks.clone();
+            let mut rt = tracks;
             for (i, pid) in pids.iter().enumerate() { rt[[i, 4]] = *pid as f32; }
             rt
         } else { tracks };
@@ -278,8 +278,7 @@ impl VisionOperation {
         self.profile.record("tracking",  t_tracking.duration_since(t_inference).as_secs_f64());
         self.profile.record("reid",      t_reid.duration_since(t_tracking).as_secs_f64());
         self.profile.record("total",     t_reid.duration_since(t0).as_secs_f64());
-        let name = self.name.clone();
-        self.profile.emit_if_due(&name);
+        self.profile.emit_if_due();
     }
 }
 
@@ -343,15 +342,15 @@ mod tests {
         let mut prof = VisionProfile::new(3);
         prof.record("camera", 0.01);
         prof.record("inference", 0.05);
-        prof.emit_if_due("test"); // frame 1
+        prof.emit_if_due(); // frame 1
         assert_eq!(prof.frame_count, 1);
         prof.record("camera", 0.02);
         prof.record("inference", 0.03);
-        prof.emit_if_due("test"); // frame 2
+        prof.emit_if_due(); // frame 2
         assert_eq!(prof.frame_count, 2);
         prof.record("camera", 0.03);
         prof.record("inference", 0.07);
-        prof.emit_if_due("test"); // frame 3 — should emit and reset
+        prof.emit_if_due(); // frame 3 — should emit and reset
         assert_eq!(prof.frame_count, 0);
         assert!(prof.totals.is_empty());
     }
