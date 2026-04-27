@@ -36,12 +36,30 @@ impl IdentityGallery {
         self.embeddings_buf.slice(s![..self.n_persons, ..])
     }
 
-    /// EMA-update a single person row towards `emb_col` with no intermediate allocation.
-    fn ema_update(&mut self, person: usize, emb_col: ndarray::ArrayView1<f32>) {
-        let alpha = self.embedding_alpha;
-        let mut row = self.embeddings_buf.row_mut(person);
-        for (r, &e) in row.iter_mut().zip(emb_col.iter()) {
-            *r += alpha * (e - *r);
+    /// Scale EMA alpha by similarity: `embedding_alpha * clip((sim - threshold) / (1 - threshold), 0, 1)`.
+    fn weighted_alpha(&self, similarity: f32) -> f32 {
+        let denom = (1.0 - self.similarity_threshold).max(f32::EPSILON);
+        let weight = ((similarity - self.similarity_threshold) / denom).clamp(0.0, 1.0);
+        self.embedding_alpha * weight
+    }
+
+    /// EMA-update a single person row towards `emb_col` with similarity weighting, then re-normalise.
+    fn ema_update(&mut self, person: usize, emb_col: ndarray::ArrayView1<f32>, similarity: f32) {
+        let alpha = self.weighted_alpha(similarity);
+        {
+            let mut row = self.embeddings_buf.row_mut(person);
+            for (r, &e) in row.iter_mut().zip(emb_col.iter()) {
+                *r += alpha * (e - *r);
+            }
+        }
+        // Re-normalise to keep the embedding on the unit sphere.
+        let norm = {
+            let row = self.embeddings_buf.row(person);
+            row.dot(&row).sqrt()
+        };
+        if norm > f32::EPSILON {
+            let mut row = self.embeddings_buf.row_mut(person);
+            row.mapv_inplace(|v| v / norm);
         }
     }
 
@@ -81,8 +99,9 @@ impl IdentityGallery {
                     let col = assignments[row];
                     let (person, det) = if transposed { (col, row) } else { (row, col) };
                     if matrix[(row, col)] < BLOCKED {
-                        self.ema_update(person, embeddings.column(det));
-                        self.last_similarity[person] = similarity[(person, det)];
+                        let sim = similarity[(person, det)];
+                        self.ema_update(person, embeddings.column(det), sim);
+                        self.last_similarity[person] = sim;
                         ids[det] = Some(person);
                     }
                 }
@@ -110,10 +129,20 @@ impl IdentityGallery {
         ids.into_iter().map(|id| id.unwrap()).collect()
     }
 
-    /// Update known persons' embeddings via EMA.
+    /// Update known persons' embeddings via similarity-weighted EMA.
     pub fn update(&mut self, person_ids: &[usize], embeddings: &Array2<f32>) {
         for (k, &person_id) in person_ids.iter().enumerate() {
-            self.ema_update(person_id, embeddings.column(k));
+            let sim = if self.n_persons > 0 && person_id < self.n_persons {
+                let row = self.embeddings_buf.row(person_id);
+                let col = embeddings.column(k);
+                row.dot(&col)
+            } else {
+                0.0
+            };
+            self.ema_update(person_id, embeddings.column(k), sim);
+            if person_id < self.last_similarity.len() {
+                self.last_similarity[person_id] = sim;
+            }
         }
     }
 
