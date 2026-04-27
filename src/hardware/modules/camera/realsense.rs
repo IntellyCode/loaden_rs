@@ -102,7 +102,7 @@ impl Camera for RealSenseCamera {
 
         // SAFETY: color stream configured as Rgb8; buffer is h*w*3 contiguous bytes.
         let color_buf: Vec<u8> = unsafe {
-            std::slice::from_raw_parts(color_rs.get_data() as *const u8, h * w * 3).to_vec()
+            std::slice::from_raw_parts(color_rs.get_data() as *const _ as *const u8, h * w * 3).to_vec()
         };
         let color_array = Array3::from_shape_vec((h, w, 3), color_buf).expect("color shape mismatch");
 
@@ -112,7 +112,7 @@ impl Camera for RealSenseCamera {
 
         // SAFETY: depth stream configured as Z16; buffer is dh*dw contiguous u16 values.
         let depth_buf: Vec<u16> = unsafe {
-            std::slice::from_raw_parts(depth_rs.get_data() as *const u16, dh * dw).to_vec()
+            std::slice::from_raw_parts(depth_rs.get_data() as *const _ as *const u16, dh * dw).to_vec()
         };
         let depth_array = Array2::from_shape_vec((dh, dw), depth_buf).expect("depth shape mismatch");
 
