@@ -1,0 +1,272 @@
+//! ReID-based stable person identity assignment with per-person depth smoothing.
+#![allow(clippy::cast_possible_truncation, clippy::cast_precision_loss, clippy::cast_sign_loss)]
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
+
+use image::RgbImage;
+use ndarray::{Array2, IxDyn};
+use tracing::warn;
+
+use crate::config::VisionReIDSchema;
+use crate::core::FramePoint;
+use crate::hardware::HardwareContext;
+use crate::utils::similarity::l2_normalize;
+use crate::vision::{IdentityGallery, PersonTrackMap};
+use crate::vision::inference::InferenceModel;
+use crate::vision::processing::{ReIDPreprocessor, depth_analyzing::{DepthAnalyzer, DepthFromHistogram}};
+
+#[cfg(feature = "simulate")]
+use crate::vision::inference::BatchedOnnxInferenceModel;
+#[cfg(all(not(feature = "simulate"), target_os = "linux"))]
+use crate::vision::inference::BatchedHailoInferenceModel;
+
+/// Window of depths kept per person for median smoothing.
+const DEPTH_SMOOTHING_WINDOW: usize = 10;
+
+/// Assign stable person IDs to tracked bounding boxes using ReID embeddings.
+pub struct ReIdAssigner {
+    osnet: Option<Box<dyn InferenceModel + Send>>,
+    reid_preprocessor: ReIDPreprocessor,
+    gallery: IdentityGallery,
+    active_tracks: PersonTrackMap,
+    depth_analyzer: DepthFromHistogram,
+    depth_history: HashMap<i64, VecDeque<f32>>,
+    frame_index: u32,
+    reid_refresh_interval: u32,
+    reid_range_meters: f32,
+    min_update_confidence: f32,
+    min_update_area_ratio: f32,
+    min_update_long_side_ratio: f32,
+    min_update_aspect_ratio: f32,
+    embedding_dim: usize,
+}
+
+impl ReIdAssigner {
+    /// Build a `ReIdAssigner` from vision ReID config.
+    #[must_use]
+    pub fn new(cfg: &VisionReIDSchema, hw: Arc<HardwareContext>) -> Self {
+        let osnet = Self::load_osnet(&std::path::PathBuf::from(&cfg.model), hw);
+        Self {
+            osnet,
+            reid_preprocessor: ReIDPreprocessor::new(),
+            gallery: IdentityGallery::new(
+                cfg.similarity_threshold as f32,
+                cfg.embedding_alpha as f32,
+                512,
+            ),
+            active_tracks: PersonTrackMap::new(),
+            depth_analyzer: DepthFromHistogram::new(50),
+            depth_history: HashMap::new(),
+            frame_index: 0,
+            reid_refresh_interval: cfg.refresh_interval,
+            reid_range_meters: cfg.reid_range_meters as f32,
+            min_update_confidence: cfg.min_update_confidence as f32,
+            min_update_area_ratio: cfg.min_update_area_ratio as f32,
+            min_update_long_side_ratio: cfg.min_update_long_side_ratio as f32,
+            min_update_aspect_ratio: cfg.min_update_aspect_ratio as f32,
+            embedding_dim: 512,
+        }
+    }
+
+    fn load_osnet(
+        path: &std::path::Path,
+        #[cfg(feature = "simulate")] _hw: Arc<HardwareContext>,
+        #[cfg(all(not(feature = "simulate"), target_os = "linux"))] hw: Arc<HardwareContext>,
+    ) -> Option<Box<dyn InferenceModel + Send>> {
+        #[cfg(feature = "simulate")]
+        { BatchedOnnxInferenceModel::new(path, 8)
+            .map_err(|e| warn!(error=%e, path=%path.display(), "ReIdAssigner: failed to load ReID model"))
+            .ok().map(|m| Box::new(m) as _) }
+        #[cfg(all(not(feature = "simulate"), target_os = "linux"))]
+        { BatchedHailoInferenceModel::new_uint8(path, hw, 10_000)
+            .map_err(|e| warn!(error=%e, path=%path.display(), "ReIdAssigner: failed to load ReID HEF model"))
+            .ok().map(|m| Box::new(m) as _) }
+    }
+
+    /// Assign stable person IDs and smoothed depths for the current tracker outputs.
+    ///
+    /// Returns `(person_ids, smoothed_depths)` where unknown tracks have person_id = -1.
+    pub fn assign(
+        &mut self,
+        rgb_image: &RgbImage,
+        tracks: &Array2<f32>,
+        depth_data: &ndarray::Array2<u16>,
+    ) -> (Vec<i64>, Vec<f32>) {
+        let n = tracks.nrows();
+        if n == 0 {
+            return (vec![], vec![]);
+        }
+
+        let track_ids: Vec<i64> = (0..n).map(|i| tracks[[i, 4]] as i64).collect();
+        let mut person_ids: Vec<i64> = track_ids
+            .iter()
+            .map(|&tid| self.active_tracks.person_for(tid).unwrap_or(-1))
+            .collect();
+
+        let depths: Vec<f32> = (0..n)
+            .map(|i| {
+                let fp1 = FramePoint { x: tracks[[i, 0]] as i32, y: tracks[[i, 1]] as i32 };
+                let fp2 = FramePoint { x: tracks[[i, 2]] as i32, y: tracks[[i, 3]] as i32 };
+                self.depth_analyzer.extract_depth(depth_data, fp1, fp2).depth as f32
+            })
+            .collect();
+
+        // Force refresh if any unidentified person is in range
+        let any_unidentified_close = person_ids.iter().zip(depths.iter()).any(|(&pid, &d)| {
+            pid == -1 && d < self.reid_range_meters
+        });
+        if any_unidentified_close {
+            self.frame_index = 0;
+        }
+
+        let should_refresh = self.frame_index == 0;
+        self.frame_index = (self.frame_index + 1) % self.reid_refresh_interval;
+
+        let close_mask: Vec<bool> = depths.iter().map(|&d| d < self.reid_range_meters).collect();
+        let any_close = close_mask.iter().any(|&b| b);
+
+        if should_refresh && any_close {
+            self.run_reid(rgb_image, tracks, &track_ids, &mut person_ids, &depths, &close_mask);
+        }
+
+        let smoothed = self.smooth_depths(&person_ids, &depths);
+        (person_ids, smoothed)
+    }
+
+    fn run_reid(
+        &mut self,
+        rgb_image: &RgbImage,
+        tracks: &Array2<f32>,
+        track_ids: &[i64],
+        person_ids: &mut [i64],
+        depths: &[f32],
+        close_mask: &[bool],
+    ) {
+        let n = tracks.nrows();
+        let close_indices: Vec<usize> = (0..n).filter(|&i| close_mask[i]).collect();
+        if close_indices.is_empty() {
+            return;
+        }
+
+        let boxes_close = Array2::from_shape_fn((close_indices.len(), 4), |(row, col)| {
+            let i = close_indices[row];
+            match col {
+                0 => tracks[[i, 0]],
+                1 => tracks[[i, 1]],
+                2 => tracks[[i, 2]],
+                _ => tracks[[i, 3]],
+            }
+        });
+        let crops = self.reid_preprocessor.preprocess(rgb_image, &boxes_close).into_dyn();
+
+        let Some(ref mut osnet) = self.osnet else { return; };
+        let raw_emb = match osnet.infer(&crops) {
+            Ok(e) => e,
+            Err(err) => {
+                warn!(error=%err, "ReIdAssigner: OSNet inference failed");
+                ndarray::Array::zeros(IxDyn(&[close_indices.len(), self.embedding_dim]))
+            }
+        };
+        let n_close = close_indices.len();
+        let embed_dim = raw_emb.len() / n_close.max(1);
+        let emb2d = raw_emb
+            .into_shape_with_order((n_close, embed_dim))
+            .unwrap_or_else(|_| Array2::zeros((n_close, self.embedding_dim)));
+        let mut norm = Array2::<f32>::zeros(emb2d.raw_dim());
+        for i in 0..n_close {
+            norm.row_mut(i).assign(&l2_normalize(&emb2d.row(i).to_owned()));
+        }
+        // ecol is (embed_dim, n_close) — column per detection
+        let ecol: Array2<f32> = norm.t().to_owned();
+
+        // quality mask for all tracks
+        let quality_mask = self.compute_quality_mask(tracks, rgb_image.height(), rgb_image.width());
+
+        // Find new persons (pid == -1 and close)
+        let new_global_indices: Vec<usize> = (0..n)
+            .filter(|&i| close_mask[i] && person_ids[i] == -1)
+            .collect();
+        if !new_global_indices.is_empty() {
+            // map global index → close_index position
+            let close_pos: Vec<usize> = new_global_indices
+                .iter()
+                .map(|&gi| close_indices.iter().position(|&ci| ci == gi).unwrap())
+                .collect();
+            let new_cols = Array2::from_shape_fn((embed_dim, new_global_indices.len()), |(r, c)| {
+                ecol[[r, close_pos[c]]]
+            });
+            let found = self.gallery.find(&new_cols);
+            for (k, &gi) in new_global_indices.iter().enumerate() {
+                person_ids[gi] = found[k] as i64;
+            }
+            let new_pids: Vec<i64> = new_global_indices.iter().map(|&i| person_ids[i]).collect();
+            let new_tids: Vec<i64> = new_global_indices.iter().map(|&i| track_ids[i]).collect();
+            self.active_tracks.assign_batch(&new_pids, &new_tids);
+        }
+
+        // Update known persons that pass quality gate
+        let known_update_indices: Vec<usize> = (0..n)
+            .filter(|&i| close_mask[i] && person_ids[i] != -1 && quality_mask[i])
+            .collect();
+        if !known_update_indices.is_empty() {
+            let close_pos: Vec<usize> = known_update_indices
+                .iter()
+                .map(|&gi| close_indices.iter().position(|&ci| ci == gi).unwrap())
+                .collect();
+            let pids: Vec<usize> = known_update_indices.iter().map(|&i| person_ids[i] as usize).collect();
+            let upd_cols = Array2::from_shape_fn((embed_dim, known_update_indices.len()), |(r, c)| {
+                ecol[[r, close_pos[c]]]
+            });
+            self.gallery.update(&pids, &upd_cols);
+        }
+
+        let _ = depths; // used indirectly via close_mask
+    }
+
+    fn compute_quality_mask(&self, tracks: &Array2<f32>, frame_height: u32, frame_width: u32) -> Vec<bool> {
+        let n = tracks.nrows();
+        let fh = frame_height.max(1) as f32;
+        let fw = frame_width.max(1) as f32;
+        let frame_area = fh * fw;
+        (0..n)
+            .map(|i| {
+                let primary = (tracks[[i, 2]] - tracks[[i, 0]]).abs();
+                let secondary = (tracks[[i, 3]] - tracks[[i, 1]]).abs();
+                let long_side = primary.max(secondary);
+                let short_side = primary.min(secondary).max(1.0);
+                let aspect_ratio = long_side / short_side;
+                let area_ratio = (primary * secondary) / frame_area;
+                let long_side_ratio = long_side / fh;
+                let confidence = tracks[[i, 5]];
+                confidence >= self.min_update_confidence
+                    && area_ratio >= self.min_update_area_ratio
+                    && long_side_ratio >= self.min_update_long_side_ratio
+                    && aspect_ratio >= self.min_update_aspect_ratio
+            })
+            .collect()
+    }
+
+    fn smooth_depths(&mut self, person_ids: &[i64], depths: &[f32]) -> Vec<f32> {
+        let mut smoothed = depths.to_vec();
+        for (i, &pid) in person_ids.iter().enumerate() {
+            if pid == -1 {
+                continue;
+            }
+            let buf = self.depth_history.entry(pid).or_default();
+            buf.push_back(depths[i]);
+            if buf.len() > DEPTH_SMOOTHING_WINDOW {
+                buf.pop_front();
+            }
+            let mut sorted: Vec<f32> = buf.iter().copied().collect();
+            sorted.sort_by(f32::total_cmp);
+            let mid = sorted.len() / 2;
+            smoothed[i] = if sorted.len().is_multiple_of(2) {
+                (sorted[mid - 1] + sorted[mid]) / 2.0
+            } else {
+                sorted[mid]
+            };
+        }
+        smoothed
+    }
+}

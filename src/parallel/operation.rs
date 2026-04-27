@@ -13,6 +13,9 @@ pub trait Operation: Send + 'static {
     /// Called once before the loop starts.
     fn on_setup(&mut self) {}
 
+    /// Called once after the loop stops; override for resource cleanup.
+    fn on_teardown(&mut self) {}
+
     /// Name used in logging.
     fn name(&self) -> &str;
 }
@@ -70,6 +73,7 @@ impl OperationRunner {
                     }
                     if slow { thread::sleep(sleep_duration); }
                 }
+                op.on_teardown();
             }));
 
             let mut s = status.lock().expect("status mutex poisoned");
@@ -170,6 +174,26 @@ mod tests {
         let flag = StdArc::new(AtomicBool::new(false));
         let mut runner = OperationRunner::new("setup".into(), Duration::from_millis(1), false);
         runner.start(SetupOp { flag: StdArc::clone(&flag) });
+        runner.join(Some(Duration::from_secs(1)));
+        assert!(flag.load(Ordering::SeqCst));
+        assert_eq!(runner.status().state, ThreadState::Stopped);
+    }
+
+    #[test]
+    fn test_operation_on_teardown_called_after_loop() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc as StdArc;
+
+        struct TeardownOp { flag: StdArc<AtomicBool> }
+        impl Operation for TeardownOp {
+            fn on_teardown(&mut self) { self.flag.store(true, Ordering::SeqCst); }
+            fn run_loop(&mut self) -> bool { false }
+            fn name(&self) -> &'static str { "teardown" }
+        }
+
+        let flag = StdArc::new(AtomicBool::new(false));
+        let mut runner = OperationRunner::new("teardown".into(), Duration::from_millis(1), false);
+        runner.start(TeardownOp { flag: StdArc::clone(&flag) });
         runner.join(Some(Duration::from_secs(1)));
         assert!(flag.load(Ordering::SeqCst));
         assert_eq!(runner.status().state, ThreadState::Stopped);
