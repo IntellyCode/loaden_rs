@@ -1,6 +1,7 @@
 //! Four-wheel mecanum base driver.
 
 use std::collections::HashMap;
+use std::fmt::Write as FmtWrite;
 use std::sync::Arc;
 
 use tracing::{debug, info, warn};
@@ -20,6 +21,8 @@ pub struct BaseDriver {
     current_speeds: HashMap<String, f64>,
     pca_motor_channels: Vec<usize>,
     hardware_context: Option<Arc<HardwareContext>>,
+    /// Scratch buffer for formatting tab values in `drive()`, avoids one heap alloc per wheel per frame.
+    tab_buf: String,
 }
 
 impl BaseDriver {
@@ -45,7 +48,7 @@ impl BaseDriver {
         if is_pca {
             hardware_context.pca().set_frequency(f64::from(config.busses().dc_pwm_frequency));
         }
-        Ok(Self { motors, current_speeds, pca_motor_channels, hardware_context: Some(hardware_context) })
+        Ok(Self { motors, current_speeds, pca_motor_channels, hardware_context: Some(hardware_context), tab_buf: String::with_capacity(8) })
     }
 
     #[cfg(test)]
@@ -56,6 +59,7 @@ impl BaseDriver {
             current_speeds: WHEEL_ORDER.iter().map(|&n| (n.to_string(), 0.0)).collect(),
             pca_motor_channels: Vec::new(),
             hardware_context: None,
+            tab_buf: String::with_capacity(8),
         }
     }
 
@@ -130,7 +134,9 @@ impl BaseDriver {
     fn drive(&mut self) {
         for name in WHEEL_ORDER {
             let Some(&value) = self.current_speeds.get(name) else { continue };
-            crate::logs::tab(name, &format!("{value:.2}"));
+            self.tab_buf.clear();
+            let _ = write!(&mut self.tab_buf, "{value:.2}");
+            crate::logs::tab(name, &self.tab_buf);
             let Some(motor) = self.motors.get_mut(name) else { continue };
             if motor.is_running() { motor.set_speed(value); } else { motor.start(value); }
         }
