@@ -13,8 +13,11 @@ pub struct LetterBoxer {
     scale: f32,
     new_w: u32,
     new_h: u32,
-    canvas: RgbImage,
+    /// Persistent flat canvas — padding rows (new_h..target_h) are zeroed once at construction and never touched.
+    canvas: Vec<u8>,
     resizer: Resizer,
+    /// Persistent FIR resize destination — pre-allocated at new_w × new_h to avoid per-frame alloc.
+    dst: FirImage<'static>,
 }
 
 impl LetterBoxer {
@@ -24,61 +27,69 @@ impl LetterBoxer {
         let (ih, iw) = input_size;
         let (h, w) = target_size;
         let scale = (h as f32 / ih as f32).min(w as f32 / iw as f32);
-        let canvas = RgbImage::from_raw(w, h, vec![0u8; (w * h * 3) as usize]).expect("canvas alloc");
+        let new_w = (iw as f32 * scale) as u32;
+        let new_h = (ih as f32 * scale) as u32;
+        // All bytes zero: padding rows stay zero forever; active rows overwritten each frame.
+        let canvas = vec![0u8; (w * h * 3) as usize];
+        let dst = FirImage::new(new_w, new_h, PixelType::U8x3);
         Self {
             target_h: h,
             target_w: w,
             scale,
-            new_w: (iw as f32 * scale) as u32,
-            new_h: (ih as f32 * scale) as u32,
+            new_w,
+            new_h,
             canvas,
             resizer: Resizer::new(),
+            dst,
         }
     }
 
-    /// Resize and place top-left on a black canvas of the target size.
-    #[must_use]
-    pub fn process(&mut self, image: &RgbImage) -> RgbImage {
+    /// Resize and place top-left on the persistent black canvas; returns a slice of the canvas.
+    ///
+    /// The returned slice is valid until the next call to `process`.
+    /// Padding rows beyond `new_h` remain zero across calls — no fresh allocation per frame.
+    pub fn process(&mut self, image: &RgbImage) -> &[u8] {
         let identity = image.width() == self.new_w && image.height() == self.new_h;
-        // Skip the Triangle-filter resize when input is already at post-scale dimensions.
-        let owned: RgbImage;
-        let scaled: &RgbImage = if identity {
-            image
+        let stride_dst = (self.target_w * 3) as usize;
+        let stride_src = (self.new_w * 3) as usize;
+
+        if identity {
+            // Fast path: no resize needed — blit directly from source pixels.
+            let src = image.as_raw();
+            for y in 0..self.new_h as usize {
+                let d = y * stride_dst;
+                let s = y * stride_src;
+                self.canvas[d..d + stride_src].copy_from_slice(&src[s..s + stride_src]);
+            }
         } else {
+            // Resize into persistent FIR destination, then blit into canvas.
             let src = ImageRef::new(image.width(), image.height(), image.as_raw(), PixelType::U8x3)
                 .expect("fir src");
-            let mut dst = FirImage::new(self.new_w, self.new_h, PixelType::U8x3);
             self.resizer
                 .resize(
                     &src,
-                    &mut dst,
+                    &mut self.dst,
                     &ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FirFilterType::Bilinear)),
                 )
                 .expect("fir resize");
-            owned = RgbImage::from_raw(self.new_w, self.new_h, dst.into_vec()).expect("fir into_raw");
-            &owned
-        };
-        if self.new_w == self.target_w && self.new_h == self.target_h {
-            return scaled.clone();
+            let resized = self.dst.buffer();
+            for y in 0..self.new_h as usize {
+                let d = y * stride_dst;
+                let s = y * stride_src;
+                self.canvas[d..d + stride_src].copy_from_slice(&resized[s..s + stride_src]);
+            }
         }
-        let dst = self.canvas.as_mut();
-        let src = scaled.as_raw();
-        let stride_dst = (self.target_w * 3) as usize;
-        let stride_src = (self.new_w * 3) as usize;
-        for y in 0..self.new_h as usize {
-            let d = y * stride_dst;
-            let s = y * stride_src;
-            dst[d..d + stride_src].copy_from_slice(&src[s..s + stride_src]);
-        }
-        // Move the filled canvas to the caller; replace with a fresh zero-filled canvas.
-        let target_w = self.target_w;
-        let target_h = self.target_h;
-        std::mem::replace(
-            &mut self.canvas,
-            RgbImage::from_raw(target_w, target_h, vec![0u8; (target_w * target_h * 3) as usize])
-                .expect("canvas alloc"),
-        )
+
+        &self.canvas
     }
+
+    /// Returns the target canvas height in pixels.
+    #[must_use]
+    pub fn target_h(&self) -> u32 { self.target_h }
+
+    /// Returns the target canvas width in pixels.
+    #[must_use]
+    pub fn target_w(&self) -> u32 { self.target_w }
 
     /// Reverse letterboxing: un-normalise `[y1, x1, y2, x2, ...]` rows to original pixel coords.
     pub fn reverse(&self, detections: &mut Array2<f32>) {
@@ -101,7 +112,7 @@ mod tests {
     fn smoke_process_does_not_panic() {
         let mut lb = LetterBoxer::new((480, 640), (416, 416));
         let out = lb.process(&RgbImage::new(640, 480));
-        assert_eq!(out.dimensions(), (416, 416));
+        assert_eq!(out.len(), 416 * 416 * 3);
     }
 
     #[test]
@@ -112,9 +123,10 @@ mod tests {
         src.put_pixel(0, 0, image::Rgb([1, 2, 3]));
         src.put_pixel(639, 639, image::Rgb([4, 5, 6]));
         let out = lb.process(&src);
-        assert_eq!(out.dimensions(), (640, 640));
-        assert_eq!(out.get_pixel(0, 0), &image::Rgb([1, 2, 3]));
-        assert_eq!(out.get_pixel(639, 639), &image::Rgb([4, 5, 6]));
+        assert_eq!(out.len(), 640 * 640 * 3);
+        assert_eq!(&out[0..3], &[1u8, 2, 3], "top-left pixel");
+        let last_px = (640 * 640 - 1) * 3;
+        assert_eq!(&out[last_px..last_px + 3], &[4u8, 5, 6], "bottom-right pixel");
     }
 
     #[test]
@@ -124,21 +136,20 @@ mod tests {
 
         let mut src1 = RgbImage::new(200, 100);
         src1.put_pixel(0, 0, image::Rgb([255, 0, 128]));
-        let out1 = lb.process(&src1);
-        assert_eq!(out1.dimensions(), (400, 400));
-        assert_eq!(out1.get_pixel(0, 200), &image::Rgb([0, 0, 0]),
+        let out1_data: Vec<u8> = lb.process(&src1).to_vec();
+        assert_eq!(out1_data.len(), 400 * 400 * 3);
+        // Row 200 (y=200) is the first padding row — must be black.
+        let pad_row_offset = 200 * 400 * 3;
+        assert_eq!(&out1_data[pad_row_offset..pad_row_offset + 3], &[0u8, 0, 0],
             "frame 1 padding row should be black");
 
         // Frame 2: all-black source — every output pixel must be black.
         let src2 = RgbImage::new(200, 100);
-        let out2 = lb.process(&src2);
-        assert_eq!(out2.dimensions(), (400, 400));
-        assert_eq!(out2.get_pixel(0, 0), &image::Rgb([0, 0, 0]),
+        let out2_data: Vec<u8> = lb.process(&src2).to_vec();
+        assert_eq!(out2_data.len(), 400 * 400 * 3);
+        assert_eq!(&out2_data[0..3], &[0u8, 0, 0],
             "frame 2 top-left should be black (no leak from frame 1)");
-        assert_eq!(out2.get_pixel(0, 200), &image::Rgb([0, 0, 0]),
+        assert_eq!(&out2_data[pad_row_offset..pad_row_offset + 3], &[0u8, 0, 0],
             "frame 2 padding row should be black");
-
-        // Keep out1 alive to prove ownership is separate (no UAF / double-free).
-        drop(out1);
     }
 }
