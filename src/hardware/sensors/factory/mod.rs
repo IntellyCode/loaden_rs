@@ -1,9 +1,7 @@
 /// Sensor factory module.
 mod microprocessor;
-mod motor_current;
 
 pub use microprocessor::build_microprocessor;
-pub use motor_current::build_motor_current;
 
 use std::sync::Arc;
 
@@ -16,12 +14,6 @@ use crate::hardware::sensors::base_sensor::Sensor;
 /// Errors that can occur in sensor factory functions.
 #[derive(Debug, Error)]
 pub enum SensorError {
-    /// More motors configured than current-sensor channels available.
-    #[error(
-        "motor count {count} exceeds available current-sensor channels (max {max})"
-    )]
-    TooManyMotors { count: usize, max: usize },
-
     /// An unknown sensor key was supplied.
     #[error("unknown sensor key '{0}'")]
     UnknownKey(String),
@@ -38,8 +30,6 @@ pub fn build_sensor_group(
 ) -> Result<Vec<Box<dyn Sensor>>, SensorError> {
     match key {
         "microprocessor" => build_microprocessor(config, ctx)
-            .map(|v| v.into_iter().map(|s| Box::new(s) as Box<dyn Sensor>).collect()),
-        "motor_current" => build_motor_current(config, ctx)
             .map(|v| v.into_iter().map(|s| Box::new(s) as Box<dyn Sensor>).collect()),
         other => Err(SensorError::UnknownKey(other.to_string())),
     }
