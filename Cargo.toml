@@ -44,7 +44,6 @@ trackforge = "0.1.9"
 [target.'cfg(target_os = "linux")'.dependencies]
 rppal = { version = "0.22", features = ["embedded-hal"] }
 pwm-pca9685 = "1.0"
-ads1x1x = "0.3"
 hailort-sys = "0.1.2"
 nb = "1"
 

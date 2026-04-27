@@ -2,12 +2,12 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use tracing::warn;
 
-use super::modules::{Ads1115, Camera, FakeI2c, Gpio, I2c, Pca9685, VDevice};
+use super::modules::{Camera, FakeI2c, Gpio, I2c, Pca9685, VDevice};
 #[cfg(feature = "simulate")]
-use super::modules::{FakeAds1115, FakeCamera, FakeGpio, FakePca9685, FakeVDevice};
+use super::modules::{FakeCamera, FakeGpio, FakePca9685, FakeVDevice};
 
 #[cfg(all(not(feature = "simulate"), target_os = "linux"))]
-use super::modules::{RpiAds1115, RpiGpio, RpiPca9685, RpiVDevice};
+use super::modules::{RpiGpio, RpiPca9685, RpiVDevice};
 #[cfg(all(not(feature = "simulate"), target_os = "linux"))]
 use crate::hardware::camera::RealSenseCamera;
 
@@ -16,7 +16,6 @@ pub struct HardwareContext {
     i2c: Mutex<Box<dyn I2c>>,
     /// Exposed as `pub(crate)` so `BaseDriver::drop` can lock it directly with poison handling.
     pub(crate) pca: Mutex<Box<dyn Pca9685>>,
-    ads: Mutex<Box<dyn Ads1115>>,
     camera: Mutex<Box<dyn Camera>>,
     hailo: Mutex<Box<dyn VDevice>>,
     /// Wrapped in `Arc` so motor structs can clone a handle without borrowing the whole context.
@@ -31,7 +30,6 @@ impl HardwareContext {
         Self {
             i2c: Mutex::new(Box::new(FakeI2c)),
             pca: Mutex::new(Box::new(FakePca9685::new())),
-            ads: Mutex::new(Box::new(FakeAds1115::new())),
             camera: Mutex::new(Box::new(FakeCamera::new())),
             hailo: Mutex::new(Box::new(FakeVDevice)),
             gpio: Arc::new(Mutex::new(Box::new(FakeGpio::new()))),
@@ -47,7 +45,6 @@ impl HardwareContext {
         Self {
             i2c: Mutex::new(Box::new(FakeI2c)), // each real driver opens its own rppal::i2c handle
             pca: Mutex::new(Box::new(RpiPca9685::new(1, 0x40).expect("PCA9685 @ 0x40 on I2C bus 1"))),
-            ads: Mutex::new(Box::new(RpiAds1115::new(1, 0x48).expect("ADS1115 @ 0x48 on I2C bus 1"))),
             camera: Mutex::new(Box::new(RealSenseCamera::new())),
             hailo: Mutex::new(Box::new(RpiVDevice::new())),
             gpio: Arc::new(Mutex::new(Box::new(RpiGpio::new()))),
@@ -66,12 +63,6 @@ impl HardwareContext {
     /// Panics if the pca mutex is poisoned.
     pub fn pca(&self) -> MutexGuard<'_, Box<dyn Pca9685>> {
         self.pca.lock().expect("pca mutex poisoned")
-    }
-
-    /// # Panics
-    /// Panics if the ads mutex is poisoned.
-    pub fn ads(&self) -> MutexGuard<'_, Box<dyn Ads1115>> {
-        self.ads.lock().expect("ads mutex poisoned")
     }
 
     /// # Panics
@@ -96,14 +87,6 @@ impl HardwareContext {
         (guard, raw)
     }
 
-    /// Acquire the ADS bus with an optional gain override applied before returning the guard.
-    pub fn ads_channel(&self, _ch: u8, gain: Option<i32>) -> MutexGuard<'_, Box<dyn Ads1115>> {
-        let mut guard = self.ads.lock().expect("ads mutex poisoned");
-        if let Some(g) = gain {
-            guard.set_gain(g);
-        }
-        guard
-    }
 }
 
 impl Default for HardwareContext {

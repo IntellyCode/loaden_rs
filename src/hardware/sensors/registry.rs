@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 /// The fixed set of supported sensor keys.
-pub const SENSOR_KEYS: &[&str] = &["motor_current", "microprocessor"];
+pub const SENSOR_KEYS: &[&str] = &["microprocessor"];
 
 /// Return the set of supported sensor keys.
 #[must_use]
