@@ -15,7 +15,7 @@ use crate::config::Config;
 use crate::hardware::HardwareContext;
 use crate::parallel::context::Context;
 use crate::parallel::operation::Operation;
-use crate::processing::{DataProcessor, HumanGuideWorldPoints, VisionProcessor};
+use crate::processing::{DataProcessor, VisionProcessor, VisionSnapshot};
 use crate::hardware::camera::{ColorFrame, DepthFrame};
 use crate::vision::{ByteTrack, IdentityGallery, PersonTrackMap, Recording};
 use crate::vision::inference::InferenceModel;
@@ -26,8 +26,6 @@ use crate::utils::similarity::l2_normalize;
 use crate::vision::inference::{BatchedOnnxInferenceModel, OnnxInferenceModel};
 #[cfg(all(not(feature = "simulate"), target_os = "linux"))]
 use crate::vision::inference::{BatchedHailoInferenceModel, HailoInferenceModel};
-
-type CtxMap = HashMap<i32, HumanGuideWorldPoints>;
 
 const STAGES: [(&str, &str); 7] = [
     ("camera",    "VisionProfile:camera_ms"),
@@ -122,7 +120,7 @@ struct RealPipeline {
 
 /// Full vision pipeline operation; falls back to stub mode when models can't load.
 pub struct VisionOperation {
-    pub context: Arc<Context<CtxMap>>,
+    pub context: Arc<Context<VisionSnapshot>>,
     hw: Arc<HardwareContext>,
     /// `None` = stub mode.
     pipeline: Option<Box<RealPipeline>>,
@@ -141,7 +139,7 @@ impl VisionOperation {
             return Self::stub(context, hw);
         };
         { let mut cam = hw.camera(); cam.setup(&vcfg.camera.device, vcfg.camera.width, vcfg.camera.height, vcfg.camera.fps); }
-        let vision_processor = VisionProcessor::new(&vcfg.processor, hw.camera().depth_intrinsics(), vcfg.camera.height as usize, vcfg.camera.width as usize);
+        let vision_processor = VisionProcessor::new(&vcfg.processor);
         let Some(inference) = load_yolo(&PathBuf::from(&vcfg.inference.model), Arc::clone(&hw)) else { return Self::stub(context, hw); };
         let Some(osnet) = load_osnet(&PathBuf::from(&vcfg.reid.model), Arc::clone(&hw)) else { return Self::stub(context, hw); };
         let cam = &vcfg.camera;
@@ -167,12 +165,12 @@ impl VisionOperation {
         Self { context, hw, pipeline: Some(pipeline), frame_index: 0, name: "VisionOperation".to_string(), profile: VisionProfile::new(vcfg.profile_interval.max(1)), recording }
     }
 
-    fn stub(context: Arc<Context<CtxMap>>, hw: Arc<HardwareContext>) -> Self {
+    fn stub(context: Arc<Context<VisionSnapshot>>, hw: Arc<HardwareContext>) -> Self {
         Self { context, hw, pipeline: None, frame_index: 0, name: "VisionOperation".to_string(), profile: VisionProfile::new(30), recording: None }
     }
 
     #[must_use]
-    pub fn context_handle(&self) -> Arc<Context<CtxMap>> { Arc::clone(&self.context) }
+    pub fn context_handle(&self) -> Arc<Context<VisionSnapshot>> { Arc::clone(&self.context) }
 
     fn color_to_rgb_image(frame: &ColorFrame) -> RgbImage {
         let data = &frame.data;
@@ -234,6 +232,10 @@ impl VisionOperation {
         person_ids.iter().map(|pid| pid.unwrap_or(0)).collect()
     }
 
+    fn empty_snapshot(depth_frame: DepthFrame) -> VisionSnapshot {
+        VisionSnapshot { depth_frame, tracks: HashMap::new() }
+    }
+
     fn run_real(&mut self, p: &mut RealPipeline) {
         let t0 = Instant::now();
         let (color_frame, depth_frame): (ColorFrame, DepthFrame) = self.hw.camera().read();
@@ -257,7 +259,7 @@ impl VisionOperation {
                 warn!(error=%err, "VisionOperation: YOLO inference failed; skipping frame");
                 self.profile.record("inference", 0.0); self.profile.record("tracking", 0.0); self.profile.record("reid", 0.0);
                 self.profile.record("total", t_letterbox.duration_since(t0).as_secs_f64());
-                self.profile.emit_if_due(); self.context.write(HashMap::new()); return;
+                self.profile.emit_if_due(); self.context.write(Self::empty_snapshot(depth_frame)); return;
             }
         };
         let t_inference = Instant::now();
@@ -266,7 +268,7 @@ impl VisionOperation {
         if class_dets.ncols() == 0 {
             self.profile.record("tracking", 0.0); self.profile.record("reid", 0.0);
             self.profile.record("total", t_inference.duration_since(t0).as_secs_f64());
-            self.profile.emit_if_due(); self.context.write(HashMap::new()); return;
+            self.profile.emit_if_due(); self.context.write(Self::empty_snapshot(depth_frame)); return;
         }
 
         let mut filtered: Array2<f32> = p.find_class.process_class(&class_dets);
@@ -274,7 +276,7 @@ impl VisionOperation {
         let n_det = filtered.nrows();
         if n_det == 0 {
             let tracks = p.tracker.update(&Array2::<f32>::zeros((0, 6)));
-            self.context.write(run_vision_processor(&mut p.vision_processor, &depth_frame, &tracks));
+            self.context.write(run_vision_processor(&p.vision_processor, &depth_frame, &tracks));
             self.profile.record("tracking", 0.0); self.profile.record("reid", 0.0);
             self.profile.record("total", t_inference.duration_since(t0).as_secs_f64());
             self.profile.emit_if_due(); return;
@@ -298,7 +300,7 @@ impl VisionOperation {
         let t_reid = Instant::now();
 
         self.frame_index = (self.frame_index + 1) % p.reid_refresh_interval;
-        self.context.write(run_vision_processor(&mut p.vision_processor, &depth_frame, &reid_tracks));
+        self.context.write(run_vision_processor(&p.vision_processor, &depth_frame, &reid_tracks));
         if let Some(rec) = &mut self.recording { rec.write(&rgb_image); }
         debug!(n_tracks = reid_tracks.nrows(), "VisionOperation: frame processed");
 
@@ -310,7 +312,7 @@ impl VisionOperation {
 }
 
 /// Reorder ByteTrack output `[x1,y1,x2,y2,id,...]` → `[y1,x1,y2,x2,id]` and run VisionProcessor.
-fn run_vision_processor(vp: &mut VisionProcessor, depth_frame: &DepthFrame, tracks: &Array2<f32>) -> CtxMap {
+fn run_vision_processor(vp: &VisionProcessor, depth_frame: &DepthFrame, tracks: &Array2<f32>) -> VisionSnapshot {
     let n = tracks.nrows();
     if n == 0 { return vp.process((depth_frame, &Array2::<f32>::zeros((0, 5)))); }
     let reordered = Array2::from_shape_fn((n, 5), |(i, j)| match j {
@@ -326,7 +328,11 @@ impl Default for VisionOperation {
 impl Operation for VisionOperation {
     fn run_loop(&mut self) -> bool {
         match self.pipeline.take() {
-            None => { self.context.write(HashMap::new()); true }
+            None => {
+                let stub_frame = DepthFrame::new(ndarray::Array2::<u16>::zeros((1, 1)));
+                self.context.write(VisionSnapshot { depth_frame: stub_frame, tracks: HashMap::new() });
+                true
+            }
             Some(mut p) => { self.run_real(&mut p); self.pipeline = Some(p); true }
         }
     }
@@ -341,7 +347,7 @@ mod tests {
     fn test_vision_operation_stub_publishes_empty_tracks() {
         let mut op = VisionOperation::default();
         assert!(op.run_loop());
-        assert!(op.context.read().unwrap().is_empty());
+        assert!(op.context.read().unwrap().tracks.is_empty());
     }
 
     fn minimal_schema() -> crate::config::RobotConfigSchema {
@@ -361,7 +367,7 @@ mod tests {
         let mut op = VisionOperation::new(&Config::from_schema(minimal_schema()), Arc::new(HardwareContext::new()));
         assert!(op.pipeline.is_none());
         assert!(op.run_loop());
-        assert!(op.context.read().unwrap().is_empty());
+        assert!(op.context.read().unwrap().tracks.is_empty());
     }
 
     #[test]

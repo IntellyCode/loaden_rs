@@ -17,7 +17,7 @@ use crate::parallel::{
     BaseDriverOperation, Capabilities, Context, EmptyContextError, OperationRunner, VisionOperation,
 };
 use crate::planning::{AutonomousParams, AutonomousPlanner};
-use crate::processing::HumanGuideWorldPoints;
+use crate::processing::{TrackedPerson, VisionSnapshot};
 use crate::runtime::executor::Executor;
 
 /// Wires sensor, driver, and vision operations for autonomous person tracking.
@@ -25,7 +25,7 @@ pub struct AutonomousRobot {
     runners: Vec<OperationRunner>,
     executor: Executor,
     planner: AutonomousPlanner,
-    vision_context: Arc<Context<HashMap<i32, HumanGuideWorldPoints>>>,
+    vision_context: Arc<Context<VisionSnapshot>>,
     target_id: Option<i32>,
     sleep: Duration,
     base_op_id: String,
@@ -77,13 +77,23 @@ impl AutonomousRobot {
             .motion_controller()
             .expect("AutonomousRobot: config missing 'motion_controller' block")
             .clone();
+
+        let intrinsics = hw.camera().depth_intrinsics();
+        let cam_height = config.vision().map_or(480, |v| v.camera.height as usize);
+        let cam_width  = config.vision().map_or(640, |v| v.camera.width  as usize);
+
         let planner = AutonomousPlanner::new(
             AutonomousParams {
                 guide_point_smoothing: ap_schema.guide_point_smoothing,
                 lookahead_distance_ratio: ap_schema.lookahead_distance_ratio,
+                fallback_depth_meters: ap_schema.fallback_depth_meters,
+                guider_config: ap_schema.guider_config.clone(),
             },
             mc_schema,
             base_op_id.clone(),
+            intrinsics,
+            cam_height,
+            cam_width,
         );
 
         Self {
@@ -126,9 +136,10 @@ impl AutonomousRobot {
                     thread::sleep(self.sleep);
                     continue;
                 }
-                Ok(tracks) => {
-                    debug!(n_tracks = tracks.len(), "AutonomousRobot: received tracks");
-                    let mut keys: Vec<i32> = tracks.keys().copied().collect();
+                Ok(snapshot) => {
+                    let n_tracks = snapshot.tracks.len();
+                    debug!(n_tracks = n_tracks, "AutonomousRobot: received tracks");
+                    let mut keys: Vec<i32> = snapshot.tracks.keys().copied().collect();
                     keys.sort_unstable();
                     self.tab_buf.clear();
                     self.tab_buf.push('[');
@@ -138,14 +149,14 @@ impl AutonomousRobot {
                     }
                     self.tab_buf.push(']');
                     crate::logs::tab("Available Persons", &self.tab_buf);
-                    let snapshot = self.target_snapshot(&tracks);
+                    let target = self.target_person(&snapshot.tracks);
                     self.tab_buf.clear();
                     match self.target_id {
                         Some(t) => { let _ = write!(self.tab_buf, "{t}"); }
                         None => self.tab_buf.push('-'),
                     }
                     crate::logs::tab("Tracked Person", &self.tab_buf);
-                    let intent = self.planner.step(snapshot.as_ref());
+                    let intent = self.planner.step(target.as_ref(), Some(&snapshot));
                     if let Err(e) = self.executor.execute(intent) {
                         warn!(error = %e, "AutonomousRobot: executor error");
                     }
@@ -171,10 +182,10 @@ impl AutonomousRobot {
     }
 
     /// Select and track the person with the lowest ID; mirrors Python's `_target_snapshot`.
-    fn target_snapshot(
+    fn target_person(
         &mut self,
-        tracks: &HashMap<i32, HumanGuideWorldPoints>,
-    ) -> Option<HumanGuideWorldPoints> {
+        tracks: &HashMap<i32, TrackedPerson>,
+    ) -> Option<TrackedPerson> {
         if tracks.is_empty() { return None; }
         if let Some(tid) = self.target_id { return tracks.get(&tid).copied(); }
         let min_id = *tracks.keys().min().expect("tracks is non-empty");
@@ -189,14 +200,18 @@ impl AutonomousRobot {
 mod tests {
     use super::*;
 
-    fn make_snapshot(z: f64) -> HumanGuideWorldPoints {
-        HumanGuideWorldPoints { x_human: 0.0, y_human: 0.0, z_human: z, x_guide: 0.0, y_guide: 0.0, z_guide: z }
+    fn make_person(z_depth: f64, id: i32) -> TrackedPerson {
+        TrackedPerson {
+            person_id: id,
+            bbox: (crate::core::FramePoint { x: 10, y: 10 }, crate::core::FramePoint { x: 30, y: 30 }),
+            depth: z_depth,
+        }
     }
 
     /// Thin wrapper mirroring only the target-selection logic.
     struct TssWrapper { target_id: Option<i32> }
     impl TssWrapper {
-        fn target_snapshot(&mut self, tracks: &HashMap<i32, HumanGuideWorldPoints>) -> Option<HumanGuideWorldPoints> {
+        fn target_person(&mut self, tracks: &HashMap<i32, TrackedPerson>) -> Option<TrackedPerson> {
             if tracks.is_empty() { return None; }
             if let Some(tid) = self.target_id { return tracks.get(&tid).copied(); }
             let min_id = *tracks.keys().min().unwrap();
@@ -208,33 +223,33 @@ mod tests {
     #[test]
     fn test_selects_initial_lowest_id() {
         let mut w = TssWrapper { target_id: None };
-        let tracks: HashMap<_, _> = [(3, make_snapshot(3.0)), (1, make_snapshot(1.0))].into();
-        let snap = w.target_snapshot(&tracks);
+        let tracks: HashMap<_, _> = [(3, make_person(3.0, 3)), (1, make_person(1.0, 1))].into();
+        let snap = w.target_person(&tracks);
         assert_eq!(w.target_id, Some(1));
-        assert_eq!(snap.unwrap().z_human, 1.0);
+        assert_eq!(snap.unwrap().depth, 1.0);
     }
 
     #[test]
     fn test_keeps_existing_target() {
         let mut w = TssWrapper { target_id: Some(3) };
-        let tracks: HashMap<_, _> = [(1, make_snapshot(1.0)), (3, make_snapshot(3.0))].into();
-        let snap = w.target_snapshot(&tracks);
+        let tracks: HashMap<_, _> = [(1, make_person(1.0, 1)), (3, make_person(3.0, 3))].into();
+        let snap = w.target_person(&tracks);
         assert_eq!(w.target_id, Some(3));
-        assert_eq!(snap.unwrap().z_human, 3.0);
+        assert_eq!(snap.unwrap().depth, 3.0);
     }
 
     #[test]
     fn test_returns_none_when_target_gone() {
         let mut w = TssWrapper { target_id: Some(3) };
-        let tracks: HashMap<_, _> = [(1, make_snapshot(1.0)), (2, make_snapshot(2.0))].into();
-        assert!(w.target_snapshot(&tracks).is_none());
+        let tracks: HashMap<_, _> = [(1, make_person(1.0, 1)), (2, make_person(2.0, 2))].into();
+        assert!(w.target_person(&tracks).is_none());
         assert_eq!(w.target_id, Some(3));
     }
 
     #[test]
     fn test_returns_none_for_empty_tracks() {
         let mut w = TssWrapper { target_id: None };
-        assert!(w.target_snapshot(&HashMap::new()).is_none());
+        assert!(w.target_person(&HashMap::new()).is_none());
         assert!(w.target_id.is_none());
     }
 
