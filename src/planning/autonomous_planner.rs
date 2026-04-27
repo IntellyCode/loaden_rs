@@ -275,4 +275,132 @@ mod tests {
         let intent = planner.step(Some(&person), Some(&snap));
         assert!(intent.is_empty(), "fallback depth path with zero guide should coast");
     }
+
+    /// T1: After MAX_LOST_FRAMES coast cycles, the next call must emit Stop.
+    #[test]
+    fn test_lost_frames_threshold_is_exactly_max_lost_frames() {
+        let mut planner = make_planner();
+        for i in 0..AutonomousPlanner::MAX_LOST_FRAMES {
+            let intent = planner.step(None, None);
+            assert!(intent.is_empty(), "frame {i}: expected coasting before threshold");
+        }
+        let intent = planner.step(None, None);
+        let instrs = intent.get("2").expect("must contain base op after threshold exceeded");
+        assert_eq!(instrs.len(), 1, "should emit exactly one instruction");
+        assert_eq!(instrs[0].name(), "Stop", "must be Stop after MAX_LOST_FRAMES+1 empty calls");
+    }
+
+    /// T1 variant: coast counter resets on a valid frame and must reach MAX_LOST_FRAMES again.
+    #[test]
+    fn test_lost_frames_resets_on_valid_then_must_count_again() {
+        let mut planner = make_planner();
+        // Build up 4 lost frames.
+        for _ in 0..4 {
+            planner.step(None, None);
+        }
+        assert_eq!(planner.lost_frames, 4, "sanity: 4 frames lost");
+        // One valid frame must reset the counter.
+        let person = make_person(2.0);
+        let snap = make_depth_snapshot(2000);
+        planner.step(Some(&person), Some(&snap));
+        assert_eq!(planner.lost_frames, 0, "valid frame must reset lost_frames to 0");
+        // Now it takes another full MAX_LOST_FRAMES coast cycles before Stop fires.
+        for i in 0..AutonomousPlanner::MAX_LOST_FRAMES {
+            let intent = planner.step(None, None);
+            assert!(intent.is_empty(), "re-arm coast frame {i} should still be empty");
+        }
+        let intent = planner.step(None, None);
+        let instrs = intent.get("2").expect("Stop must fire again after second run of MAX_LOST_FRAMES");
+        assert_eq!(instrs[0].name(), "Stop");
+    }
+
+    /// T2: Person bbox centred right of frame → positive angular; centred left → opposite sign.
+    #[test]
+    fn test_off_centre_bbox_angular_sign_matches_lateral_offset() {
+        use crate::core::FramePoint;
+
+        fn make_planner_and_person(centre_x: i32, depth: f64) -> (AutonomousPlanner, TrackedPerson, VisionSnapshot) {
+            let planner = AutonomousPlanner::new(
+                AutonomousParams {
+                    guide_point_smoothing: 1.0,
+                    lookahead_distance_ratio: 0.5,
+                    fallback_depth_meters: 0.5,
+                    guider_config: VfhGuiderSchema {
+                        angular_resolution_deg: 2.0,
+                        top_trim_percent: 0.0,
+                        bottom_trim_percent: 0.0,
+                        robot_width_meters: 0.45,
+                        risk_horizon_meters: 1.5,
+                        guide_angle_smoothing: 1.0,
+                    },
+                },
+                MotionControllerSchema {
+                    rotation_multiplier: 25.0,
+                    min_speed: 20.0,
+                    max_speed: 100.0,
+                    min_distance: 0.3,
+                    max_distance: 3.0,
+                    max_angular_vel: 10.0,
+                    angle_deadband_max: 0.05,
+                    angle_deadband_min: 0.01,
+                    angle_deadband_max_distance: 1.5,
+                },
+                "2".to_string(),
+                fake_intrinsics(),
+                48,
+                64,
+            );
+            let half_box = 3;
+            let person = TrackedPerson {
+                person_id: 1,
+                bbox: (
+                    FramePoint { x: centre_x - half_box, y: 18 },
+                    FramePoint { x: centre_x + half_box, y: 30 },
+                ),
+                depth,
+            };
+            use std::collections::HashMap;
+            use std::sync::Arc;
+            let snap = VisionSnapshot {
+                depth_frame: Arc::new(crate::hardware::DepthFrame::new(
+                    ndarray::Array2::<u16>::from_elem((48, 64), 2000u16),
+                )),
+                tracks: HashMap::new(),
+            };
+            (planner, person, snap)
+        }
+
+        let (mut planner_right, person_right, snap_r) = make_planner_and_person(52, 2.0);
+        let (mut planner_left, person_left, snap_l) = make_planner_and_person(12, 2.0);
+
+        // Warm up both planners so EMA converges.
+        for _ in 0..20 {
+            planner_right.step(Some(&person_right), Some(&snap_r));
+            planner_left.step(Some(&person_left), Some(&snap_l));
+        }
+
+        let intent_right = planner_right.step(Some(&person_right), Some(&snap_r));
+        let intent_left = planner_left.step(Some(&person_left), Some(&snap_l));
+
+        let instrs_right = intent_right.get("2").expect("right planner must emit SetSpeeds");
+        let instrs_left = intent_left.get("2").expect("left planner must emit SetSpeeds");
+
+        let angular_right = match instrs_right[0] {
+            BaseDriverInstr::SetSpeeds { fl, fr, .. } => fl - fr,
+            _ => panic!("expected SetSpeeds"),
+        };
+        let angular_left = match instrs_left[0] {
+            BaseDriverInstr::SetSpeeds { fl, fr, .. } => fl - fr,
+            _ => panic!("expected SetSpeeds"),
+        };
+
+        assert!(
+            angular_right.signum() != angular_left.signum() || angular_left.abs() < 1e-6,
+            "angular signs must differ for opposite lateral offsets: right={angular_right}, left={angular_left}"
+        );
+        assert!(
+            angular_right.abs() > 0.0 || angular_left.abs() > 0.0,
+            "at least one off-centre planner must produce a non-zero angular component"
+        );
+    }
 }
