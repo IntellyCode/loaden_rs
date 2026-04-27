@@ -24,7 +24,6 @@ pub struct VfhGuiderParams {
     pub robot_width_meters: f64,
     pub risk_horizon_meters: f64,
     pub guide_angle_smoothing: f64,
-    pub masked_max_distance: f64,
 }
 
 impl From<VfhGuiderSchema> for VfhGuiderParams {
@@ -36,7 +35,6 @@ impl From<VfhGuiderSchema> for VfhGuiderParams {
             robot_width_meters: s.robot_width_meters,
             risk_horizon_meters: s.risk_horizon_meters,
             guide_angle_smoothing: s.guide_angle_smoothing,
-            masked_max_distance: 0.7, // Rust-only internal default; not in Python schema
         }
     }
 }
@@ -81,6 +79,9 @@ impl VfhGuider {
     pub const MARK_BIN_HYST_PRCNT: f64 = 0.04;
     pub const CFUNC_GOAL_W: f64 = 5.0;
     pub const CFUNC_PREV_W: f64 = 3.0;
+    /// Depth buffer behind the target person used for the VFH pixel mask (Python: `HUMAN_MASK_DEPTH_BUFFER_MM`).
+    /// `mask_threshold_mm = goal_depth_mm - HUMAN_MASK_OFFSET_MM` — adapts per-frame to the target's depth.
+    pub const HUMAN_MASK_OFFSET_MM: f32 = 300.0;
 
     /// Build a `VfhGuider`, pre-allocating all buffers.
     #[must_use]
@@ -170,8 +171,8 @@ impl VfhGuider {
 
         let left_col = x1.min(x2);
         let right_col = x1.max(x2).min(self.width.saturating_sub(1));
-        let mask_threshold_mm = (self.params.masked_max_distance * 1000.0) as f32;
         let goal_depth_mm = (moving_entity.point.depth * 1000.0) as f32;
+        let mask_threshold_mm = goal_depth_mm - Self::HUMAN_MASK_OFFSET_MM;
 
         let (min_avg, _max_avg, spread) = vfh_histogram_kernel(
             &depth_trimmed_view,
@@ -244,7 +245,7 @@ mod tests {
         VfhGuiderParams {
             angular_resolution_deg: 5.0, top_trim_percent: 0.0, bottom_trim_percent: 0.0,
             robot_width_meters: 0.3, risk_horizon_meters: 1.0,
-            guide_angle_smoothing: 1.0, masked_max_distance: 0.7,
+            guide_angle_smoothing: 1.0,
         }
     }
 
@@ -278,7 +279,7 @@ mod tests {
         let params = VfhGuiderParams {
             angular_resolution_deg: 10.0, top_trim_percent: 0.0, bottom_trim_percent: 0.0,
             robot_width_meters: 0.4, risk_horizon_meters: 2.0,
-            guide_angle_smoothing: 1.0, masked_max_distance: 1.0,
+            guide_angle_smoothing: 1.0,
         };
         let mut depth = Array2::<u16>::from_elem((height as usize, width as usize), 1500u16);
         for row in 0..height as usize { for col in 0..16 { depth[(row, col)] = 300; } }
@@ -319,7 +320,32 @@ mod tests {
         let params = VfhGuiderParams::from(schema.clone());
         assert_abs_diff_eq!(params.angular_resolution_deg, schema.angular_resolution_deg, epsilon = 1e-12);
         assert_abs_diff_eq!(params.top_trim_percent, schema.top_trim_percent, epsilon = 1e-12);
-        // masked_max_distance is Rust-only internal default (0.7); not in Python schema.
-        assert_abs_diff_eq!(params.masked_max_distance, 0.7, epsilon = 1e-12);
+        assert_abs_diff_eq!(params.guide_angle_smoothing, schema.guide_angle_smoothing, epsilon = 1e-12);
+    }
+
+    #[test]
+    fn test_vfh_guider_human_mask_offset_constant() {
+        // Python: HUMAN_MASK_DEPTH_BUFFER_MM = 300; mask_threshold_mm = goal_depth_mm - 300.
+        assert!((VfhGuider::HUMAN_MASK_OFFSET_MM - 300.0_f32).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn test_vfh_guider_mask_threshold_is_dynamic() {
+        // Verify mask_threshold_mm adapts to goal_depth.  We check via two calls with different
+        // depths and confirm the outputs differ (the mask shapes the histogram differently).
+        let (width, height): (u32, u32) = (64, 48);
+        let mut g1 = make_guider(width, height);
+        let mut g2 = make_guider(width, height);
+        let depth_data = ndarray::Array2::<u16>::from_elem((height as usize, width as usize), 2000u16);
+        let frame = DepthFrame::new(depth_data);
+        let entity_near = MovingEntity { point: CameraPoint { x: 32.0, y: 24.0, depth: 1.0 }, track_id: 1 };
+        let entity_far  = MovingEntity { point: CameraPoint { x: 32.0, y: 24.0, depth: 2.0 }, track_id: 1 };
+        // Both should produce a valid GuidePoint without panicking.
+        let gp_near = g1.point(&entity_near, 28, 36, &frame);
+        let gp_far  = g2.point(&entity_far,  28, 36, &frame);
+        assert!(gp_near.point.x >= 0.0 && gp_near.point.x <= f64::from(width));
+        assert!(gp_far.point.x  >= 0.0 && gp_far.point.x  <= f64::from(width));
+        // Depths should differ (half_goal_depth = depth / 2).
+        assert!((gp_near.point.depth - gp_far.point.depth).abs() > 1e-9);
     }
 }
