@@ -82,14 +82,22 @@
       "code": "BTN_THUMBL",
       "default": 0,
       "inverted": false
+    },
+    {
+      "name": "y_button",
+      "code": "BTN_WEST",
+      "default": 0,
+      "inverted": false
     }
   ],
   "sleep_time": 0.033,
-  "recording": true,
+  "recording": false,
   "sensors": {
+    "imu": true,
     "microprocessor": true
   },
   "vision": {
+    "profile_interval": 0,
     "camera": {
       "device": "/dev/video4",
       "width": 848,
@@ -98,48 +106,48 @@
     },
     "inference": {
       "model": "models/yolov11s.hef",
-      "min_conf": 0.6,
+      "min_conf": 0.5,
       "cid": 0
     },
     "tracker": {
       "buffer": 150
     },
     "processor": {
-      "human_bbox_top_percent": 0.5,
-      "depth_analyzer_min_percentile": 0.15,
-      "depth_analuzer_max_percentile": 0.35,
-      "guider_fallback_depth_meters": 0.5,
-      "guider_fallback_hyst_meters": 0.2,
-      "guider_config": {
-        "angular_resolution_deg": 2.0,
-        "top_trim_percent": 0.2,
-        "bottom_trim_percent": 0.1,
-        "robot_width_meters": 0.45,
-        "risk_horizon_meters": 2,
-        "guide_angle_smoothing": 0.9,
-        "masked_max_distance": 0.7
-      }
     },
     "reid": {
       "model": "models/osnet_x1_0.hef",
       "refresh_interval": 5,
-      "similarity_threshold": 0.5,
-      "embedding_alpha": 0.3
+      "similarity_threshold": 0.7,
+      "embedding_alpha": 0.7,
+      "min_update_confidence": 0.8,
+      "min_update_area_ratio": 0.015,
+      "min_update_long_side_ratio": 0.2,
+      "min_update_aspect_ratio": 1.2,
+      "reid_range_meters": 2.0
     }
   },
   "autonomous_planner": {
     "guide_point_smoothing": 1.0,
-    "lookahead_distance_ratio": 0.6
+    "lookahead_distance_ratio": 0.6,
+    "fallback_depth_meters": 0.5,
+    "guider_config": {
+      "angular_resolution_deg": 2.0,
+      "top_trim_percent": 0.2,
+      "bottom_trim_percent": 0.1,
+      "robot_width_meters": 0.45,
+      "risk_horizon_meters": 1.5,
+      "guide_angle_smoothing": 0.9
+    }
   },
   "motion_controller": {
-    "rotation_multiplier": 100,
+    "rotation_multiplier": 50,
     "min_speed": 20,
     "max_speed": 100.0,
     "min_distance": 0.7,
     "max_distance": 3,
     "max_angular_vel": 100.0,
-    "angle_deadband_max": 0.050,
-    "angle_deadband_min": 0.015,
+    "angle_deadband_max": 0.068,
+    "angle_deadband_min": 0.034,
     "angle_deadband_max_distance": 1
   }
 }
