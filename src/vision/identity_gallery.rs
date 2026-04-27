@@ -1,16 +1,19 @@
-use ndarray::{Array1, Array2, Axis, s};
+use ndarray::{Array1, Array2, s};
 use pathfinding::kuhn_munkres::kuhn_munkres_min;
 use pathfinding::matrix::Matrix;
 
 const BLOCKED: i64 = i64::MAX / 4;
 const SCALE: f64 = 1_000_000.0;
+const INITIAL_CAPACITY: usize = 32;
 
 /// Maintain stable person identities from L2-normalised embeddings.
 pub struct IdentityGallery {
     similarity_threshold: f32,
     embedding_alpha: f32,
     embedding_dim: usize,
-    person_embeddings: Array2<f32>,
+    /// Pre-allocated backing buffer; rows `0..n_persons` are valid.
+    embeddings_buf: Array2<f32>,
+    n_persons: usize,
     last_similarity: Array1<f32>,
 }
 
@@ -22,16 +25,34 @@ impl IdentityGallery {
             similarity_threshold,
             embedding_alpha,
             embedding_dim,
-            person_embeddings: Array2::zeros((0, embedding_dim)),
-            last_similarity: Array1::from(vec![]),
+            embeddings_buf: Array2::zeros((INITIAL_CAPACITY, embedding_dim)),
+            n_persons: 0,
+            last_similarity: Array1::zeros(0),
         }
     }
 
-    /// EMA-update a single person row towards `emb_col`.
+    /// Return a view of the active embeddings rows.
+    fn active_embeddings(&self) -> ndarray::ArrayView2<'_, f32> {
+        self.embeddings_buf.slice(s![..self.n_persons, ..])
+    }
+
+    /// EMA-update a single person row towards `emb_col` with no intermediate allocation.
     fn ema_update(&mut self, person: usize, emb_col: ndarray::ArrayView1<f32>) {
-        let mut row = self.person_embeddings.row_mut(person);
-        let diff: Array1<f32> = &emb_col - &row;
-        row += &(self.embedding_alpha * diff);
+        let alpha = self.embedding_alpha;
+        let mut row = self.embeddings_buf.row_mut(person);
+        for (r, &e) in row.iter_mut().zip(emb_col.iter()) {
+            *r += alpha * (e - *r);
+        }
+    }
+
+    /// Grow the backing buffer to at least `needed` rows (doubles capacity).
+    fn grow_if_needed(&mut self, needed: usize) {
+        let cap = self.embeddings_buf.nrows();
+        if needed <= cap { return; }
+        let new_cap = (cap * 2).max(needed);
+        let mut new_buf = Array2::zeros((new_cap, self.embedding_dim));
+        new_buf.slice_mut(s![..self.n_persons, ..]).assign(&self.active_embeddings());
+        self.embeddings_buf = new_buf;
     }
 
     /// Match detections to known persons, registering new ones as needed.
@@ -39,11 +60,10 @@ impl IdentityGallery {
         let n_detections = embeddings.ncols();
         let mut ids: Vec<Option<usize>> = vec![None; n_detections];
 
-        let n_persons = self.person_embeddings.nrows();
-        if n_persons > 0 {
-            let similarity = self.person_embeddings.dot(embeddings);
-            let transposed = n_persons > n_detections;
-            let (mat_rows, mat_cols) = if transposed { (n_detections, n_persons) } else { (n_persons, n_detections) };
+        if self.n_persons > 0 {
+            let similarity = self.active_embeddings().dot(embeddings);
+            let transposed = self.n_persons > n_detections;
+            let (mat_rows, mat_cols) = if transposed { (n_detections, self.n_persons) } else { (self.n_persons, n_detections) };
 
             #[allow(clippy::cast_possible_truncation)]
             let cost_fn = |(r, c): (usize, usize)| -> i64 {
@@ -69,25 +89,21 @@ impl IdentityGallery {
             }
         }
 
-        let mut new_rows: Vec<Array1<f32>> = Vec::new();
-        for (det, id) in ids.iter_mut().enumerate() {
-            if id.is_none() {
-                *id = Some(n_persons + new_rows.len());
-                new_rows.push(embeddings.column(det).to_owned());
+        let unmatched: Vec<usize> = (0..n_detections).filter(|&d| ids[d].is_none()).collect();
+        if !unmatched.is_empty() {
+            let new_count = unmatched.len();
+            self.grow_if_needed(self.n_persons + new_count);
+
+            let mut new_sim = Array1::zeros(self.n_persons + new_count);
+            new_sim.slice_mut(s![..self.n_persons]).assign(&self.last_similarity);
+
+            for (k, &det) in unmatched.iter().enumerate() {
+                let new_person = self.n_persons + k;
+                ids[det] = Some(new_person);
+                self.embeddings_buf.row_mut(new_person).assign(&embeddings.column(det));
+                new_sim[new_person] = f32::NAN;
             }
-        }
-
-        if !new_rows.is_empty() {
-            let new_count = new_rows.len();
-            let new_array = Array2::from_shape_fn((new_count, self.embedding_dim), |(i, j)| new_rows[i][j]);
-            self.person_embeddings =
-                ndarray::concatenate(Axis(0), &[self.person_embeddings.view(), new_array.view()])
-                    .expect("concatenate person_embeddings failed");
-
-            let old_len = self.last_similarity.len();
-            let mut new_sim = Array1::from(vec![0f32; old_len + new_count]);
-            new_sim.slice_mut(s![..old_len]).assign(&self.last_similarity);
-            for i in 0..new_count { new_sim[old_len + i] = f32::NAN; }
+            self.n_persons += new_count;
             self.last_similarity = new_sim;
         }
 
@@ -107,12 +123,13 @@ impl IdentityGallery {
 
     /// Return the number of known persons.
     #[must_use]
-    pub fn person_count(&self) -> usize { self.person_embeddings.nrows() }
+    pub fn person_count(&self) -> usize { self.n_persons }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ndarray::Axis;
 
     const DIM: usize = 512;
 
@@ -199,5 +216,14 @@ mod tests {
         assert_eq!(person_ids[0], 0, "first detection should match person 0");
         assert_ne!(person_ids[1], 0, "second detection should be a new person");
         assert_ne!(person_ids[0], person_ids[1]);
+    }
+
+    #[test]
+    fn test_gallery_grows_beyond_initial_capacity() {
+        let mut gallery = IdentityGallery::new(0.6, 0.2, DIM);
+        for i in 0..INITIAL_CAPACITY + 4 {
+            gallery.find(&col(&basis(i)));
+        }
+        assert_eq!(gallery.person_count(), INITIAL_CAPACITY + 4);
     }
 }

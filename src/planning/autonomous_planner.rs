@@ -1,5 +1,6 @@
 //! Maps vision tracking snapshots to base-driver motion intents.
 
+use std::fmt::Write as _;
 use tracing::debug;
 
 use crate::config::MotionControllerSchema;
@@ -24,6 +25,8 @@ pub struct AutonomousPlanner {
     guide_point_x: EmaScalar,
     /// EMA for z_guide — denominator in `atan2(xg, zg)`.
     guide_point_z: EmaScalar,
+    /// Scratch buffer for Planner:* tab values; avoids per-step allocations.
+    tab_buf: String,
 }
 
 impl AutonomousPlanner {
@@ -40,6 +43,7 @@ impl AutonomousPlanner {
             human_depth: make_ema(),
             guide_point_x: make_ema(),
             guide_point_z: make_ema(),
+            tab_buf: String::with_capacity(16),
         }
     }
 
@@ -71,9 +75,12 @@ impl AutonomousPlanner {
         let heading_angle = xg.atan2(zg);
         let (speed, angular) = self.motion_controller.control(zh, heading_angle);
         debug!(speed = speed, angular = angular, "AutonomousPlanner: control output");
-        crate::logs::tab("Planner:heading_angle", &format!("{heading_angle:.1}"));
-        crate::logs::tab("Planner:speed", &format!("{speed:.1}"));
-        crate::logs::tab("Planner:angular", &format!("{angular:.1}"));
+        self.tab_buf.clear(); let _ = write!(self.tab_buf, "{heading_angle:.1}");
+        crate::logs::tab("Planner:heading_angle", &self.tab_buf);
+        self.tab_buf.clear(); let _ = write!(self.tab_buf, "{speed:.1}");
+        crate::logs::tab("Planner:speed", &self.tab_buf);
+        self.tab_buf.clear(); let _ = write!(self.tab_buf, "{angular:.1}");
+        crate::logs::tab("Planner:angular", &self.tab_buf);
 
         vec![BaseDriverInstr::SetSpeeds {
             fl: speed + angular,

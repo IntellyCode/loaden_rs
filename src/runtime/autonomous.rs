@@ -1,6 +1,7 @@
 //! `AutonomousRobot` — wires vision tracking into the autonomous planner and base driver.
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -29,6 +30,8 @@ pub struct AutonomousRobot {
     sleep: Duration,
     base_op_id: String,
     shutdown_requested: Arc<AtomicBool>,
+    /// Scratch buffer for tab log values; avoids per-frame allocations.
+    tab_buf: String,
 }
 
 impl AutonomousRobot {
@@ -92,6 +95,7 @@ impl AutonomousRobot {
             sleep: Duration::from_secs_f64(config.sleep_time()),
             base_op_id,
             shutdown_requested: Arc::new(AtomicBool::new(false)),
+            tab_buf: String::with_capacity(32),
         }
     }
 
@@ -126,9 +130,21 @@ impl AutonomousRobot {
                     debug!(n_tracks = tracks.len(), "AutonomousRobot: received tracks");
                     let mut keys: Vec<i32> = tracks.keys().copied().collect();
                     keys.sort_unstable();
-                    crate::logs::tab("Available Persons", &format!("{keys:?}"));
+                    self.tab_buf.clear();
+                    self.tab_buf.push('[');
+                    for (i, k) in keys.iter().enumerate() {
+                        if i > 0 { self.tab_buf.push_str(", "); }
+                        let _ = write!(self.tab_buf, "{k}");
+                    }
+                    self.tab_buf.push(']');
+                    crate::logs::tab("Available Persons", &self.tab_buf);
                     let snapshot = self.target_snapshot(&tracks);
-                    crate::logs::tab("Tracked Person", &self.target_id.map_or_else(|| "-".into(), |t| t.to_string()));
+                    self.tab_buf.clear();
+                    match self.target_id {
+                        Some(t) => { let _ = write!(self.tab_buf, "{t}"); }
+                        None => self.tab_buf.push('-'),
+                    }
+                    crate::logs::tab("Tracked Person", &self.tab_buf);
                     let intent = self.planner.step(snapshot.as_ref());
                     if let Err(e) = self.executor.execute(intent) {
                         warn!(error = %e, "AutonomousRobot: executor error");

@@ -29,36 +29,52 @@ use crate::vision::inference::{BatchedHailoInferenceModel, HailoInferenceModel};
 
 type CtxMap = HashMap<i32, HumanGuideWorldPoints>;
 
+const STAGES: [(&str, &str); 7] = [
+    ("camera",    "VisionProfile:camera_ms"),
+    ("arrays",    "VisionProfile:arrays_ms"),
+    ("letterbox", "VisionProfile:letterbox_ms"),
+    ("inference", "VisionProfile:inference_ms"),
+    ("tracking",  "VisionProfile:tracking_ms"),
+    ("reid",      "VisionProfile:reid_ms"),
+    ("total",     "VisionProfile:total_ms"),
+];
+
 /// Accumulates per-stage durations and emits averaged tab entries every `interval` frames.
 struct VisionProfile {
-    totals: HashMap<&'static str, f64>,
+    totals: [f64; 7],
     frame_count: u32,
     interval: u32,
+    value_buf: String,
 }
 
 impl VisionProfile {
     fn new(interval: u32) -> Self {
-        Self { totals: HashMap::new(), frame_count: 0, interval }
+        Self { totals: [0.0; 7], frame_count: 0, interval, value_buf: String::with_capacity(8) }
     }
 
     /// Add a duration (in seconds) for a named stage.
     fn record(&mut self, stage: &'static str, dt: f64) {
-        *self.totals.entry(stage).or_insert(0.0) += dt;
+        if let Some(i) = STAGES.iter().position(|(s, _)| *s == stage) {
+            self.totals[i] += dt;
+        }
     }
 
     /// Emit tab entries if the interval has been reached, then reset.
-    fn emit_if_due(&mut self, _op_name: &str) {
+    fn emit_if_due(&mut self) {
         self.frame_count += 1;
         if self.frame_count < self.interval {
             return;
         }
         let n = f64::from(self.frame_count);
-        for (stage, &total) in &self.totals {
+        for (i, &total) in self.totals.iter().enumerate() {
             let avg_ms = (total * 1000.0 / n * 10.0).round() / 10.0;
-            crate::logs::tab(&format!("VisionProfile:{stage}_ms"), &format!("{avg_ms:.1}"));
+            use std::fmt::Write as _;
+            self.value_buf.clear();
+            let _ = write!(self.value_buf, "{avg_ms:.1}");
+            crate::logs::tab(STAGES[i].1, &self.value_buf);
         }
         self.frame_count = 0;
-        self.totals.clear();
+        self.totals = [0.0; 7];
     }
 }
 
@@ -260,7 +276,7 @@ impl VisionOperation {
         let t_tracking = Instant::now();
         let reid_tracks = if tracks.nrows() > 0 {
             let pids = Self::person_ids_for_tracks(p, &mut self.frame_index, &rgb_image, &tracks);
-            let mut rt = tracks.clone();
+            let mut rt = tracks;
             for (i, pid) in pids.iter().enumerate() { rt[[i, 4]] = *pid as f32; }
             rt
         } else { tracks };
@@ -278,8 +294,7 @@ impl VisionOperation {
         self.profile.record("tracking",  t_tracking.duration_since(t_inference).as_secs_f64());
         self.profile.record("reid",      t_reid.duration_since(t_tracking).as_secs_f64());
         self.profile.record("total",     t_reid.duration_since(t0).as_secs_f64());
-        let name = self.name.clone();
-        self.profile.emit_if_due(&name);
+        self.profile.emit_if_due();
     }
 }
 
@@ -343,16 +358,16 @@ mod tests {
         let mut prof = VisionProfile::new(3);
         prof.record("camera", 0.01);
         prof.record("inference", 0.05);
-        prof.emit_if_due("test"); // frame 1
+        prof.emit_if_due(); // frame 1
         assert_eq!(prof.frame_count, 1);
         prof.record("camera", 0.02);
         prof.record("inference", 0.03);
-        prof.emit_if_due("test"); // frame 2
+        prof.emit_if_due(); // frame 2
         assert_eq!(prof.frame_count, 2);
         prof.record("camera", 0.03);
         prof.record("inference", 0.07);
-        prof.emit_if_due("test"); // frame 3 — should emit and reset
+        prof.emit_if_due(); // frame 3 — should emit and reset
         assert_eq!(prof.frame_count, 0);
-        assert!(prof.totals.is_empty());
+        assert!(prof.totals.iter().all(|&t| t == 0.0));
     }
 }
