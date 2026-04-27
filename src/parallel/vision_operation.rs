@@ -119,10 +119,14 @@ impl VisionOperation {
     #[must_use]
     pub fn context_handle(&self) -> Arc<Context<VisionSnapshot>> { Arc::clone(&self.context) }
 
-    fn color_to_rgb_image(frame: &ColorFrame) -> RgbImage {
-        let data = &frame.data;
+    fn color_to_rgb_image(frame: ColorFrame) -> RgbImage {
+        let data = frame.data;
         let (h, w) = (data.shape()[0], data.shape()[1]);
-        let flat = data.as_standard_layout().into_owned().into_raw_vec_and_offset().0;
+        let flat = if data.is_standard_layout() {
+            data.into_raw_vec_and_offset().0
+        } else {
+            data.as_standard_layout().into_owned().into_raw_vec_and_offset().0
+        };
         ImageBuffer::<Rgb<u8>, Vec<u8>>::from_raw(w as u32, h as u32, flat)
             .unwrap_or_else(|| RgbImage::new(w as u32, h as u32))
     }
@@ -133,7 +137,7 @@ impl VisionOperation {
         let depth_arc = Arc::new(depth_frame);
         let t_camera = Instant::now();
 
-        let rgb_image = Self::color_to_rgb_image(&color_frame);
+        let rgb_image = Self::color_to_rgb_image(color_frame);
         let t_arrays = Instant::now();
         self.profile.record("camera",  t_camera.duration_since(t0).as_secs_f64());
         self.profile.record("arrays",  t_arrays.duration_since(t_camera).as_secs_f64());
