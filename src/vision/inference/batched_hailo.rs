@@ -101,7 +101,6 @@ impl InferenceModel for BatchedHailoInferenceModel {
 
             for i in 0..chunk_size {
                 let in_start = i * self.frame_bytes;
-                let out_start = i * self.result_bytes;
                 // SAFETY: inner.input_vstream is live; slice covers frame_bytes of initialised scratch.
                 unsafe {
                     check(hailo_vstream_write_raw_buffer(
@@ -110,6 +109,9 @@ impl InferenceModel for BatchedHailoInferenceModel {
                         self.frame_bytes,
                     ))?;
                 }
+            }
+            for i in 0..chunk_size {
+                let out_start = i * self.result_bytes;
                 // SAFETY: inner.output_vstream is live; slice covers result_bytes of allocated scratch.
                 unsafe {
                     check(hailo_vstream_read_raw_buffer(
