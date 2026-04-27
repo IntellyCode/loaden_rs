@@ -76,41 +76,58 @@ impl IdentityGallery {
     /// Match detections to known persons, registering new ones as needed.
     pub fn find(&mut self, embeddings: &Array2<f32>) -> Vec<usize> {
         let n_detections = embeddings.ncols();
-        let mut ids: Vec<Option<usize>> = vec![None; n_detections];
+        // usize::MAX sentinel: unmatched detections are assigned a new person below.
+        let mut ids: Vec<usize> = vec![usize::MAX; n_detections];
 
         if self.n_persons > 0 {
             let similarity = self.active_embeddings().dot(embeddings);
-            // kuhn_munkres_min requires rows <= columns; pad to square with BLOCKED
-            // when n_persons > n_detections instead of transposing (Python never transposes).
-            let mat_size = self.n_persons.max(n_detections);
+            let n_persons = self.n_persons;
 
             #[allow(clippy::cast_possible_truncation)]
-            let cost_fn = |(person, det): (usize, usize)| -> i64 {
-                if person >= self.n_persons || det >= n_detections {
-                    return BLOCKED;
-                }
+            let cost = |person: usize, det: usize| -> i64 {
                 let sim = similarity[(person, det)];
                 if sim >= self.similarity_threshold { (-f64::from(sim) * SCALE) as i64 } else { BLOCKED }
             };
 
-            let matrix = Matrix::from_fn(mat_size, mat_size, cost_fn);
-            let has_finite = (0..self.n_persons).any(|r| (0..n_detections).any(|c| matrix[(r, c)] < BLOCKED));
+            // kuhn_munkres_min requires rows <= cols.
+            // When n_persons <= n_detections: rows=persons, cols=detections (natural).
+            // When n_persons > n_detections: transpose so rows=detections, cols=persons.
+            let has_finite = (0..n_persons).any(|p| (0..n_detections).any(|d| cost(p, d) < BLOCKED));
 
             if has_finite {
-                let (_total, assignments) = kuhn_munkres_min(&matrix);
-                for person in 0..self.n_persons {
-                    let det = assignments[person];
-                    if det < n_detections && matrix[(person, det)] < BLOCKED {
-                        let sim = similarity[(person, det)];
-                        self.ema_update(person, embeddings.column(det), sim);
-                        self.last_similarity[person] = sim;
-                        ids[det] = Some(person);
+                if n_persons <= n_detections {
+                    // Natural orientation: rows=persons, cols=detections.
+                    let matrix = Matrix::from_fn(n_persons, n_detections, |(p, d)| cost(p, d));
+                    let (_total, assignments) = kuhn_munkres_min(&matrix);
+                    // assignments[p] = d
+                    for person in 0..n_persons {
+                        let det = assignments[person];
+                        if det < n_detections && matrix[(person, det)] < BLOCKED {
+                            let sim = similarity[(person, det)];
+                            self.ema_update(person, embeddings.column(det), sim);
+                            self.last_similarity[person] = sim;
+                            ids[det] = person;
+                        }
+                    }
+                } else {
+                    // Transposed orientation: rows=detections, cols=persons.
+                    let matrix = Matrix::from_fn(n_detections, n_persons, |(d, p)| cost(p, d));
+                    let (_total, assignments) = kuhn_munkres_min(&matrix);
+                    // assignments[d] = p
+                    for det in 0..n_detections {
+                        let person = assignments[det];
+                        if person < n_persons && matrix[(det, person)] < BLOCKED {
+                            let sim = similarity[(person, det)];
+                            self.ema_update(person, embeddings.column(det), sim);
+                            self.last_similarity[person] = sim;
+                            ids[det] = person;
+                        }
                     }
                 }
             }
         }
 
-        let unmatched: Vec<usize> = (0..n_detections).filter(|&d| ids[d].is_none()).collect();
+        let unmatched: Vec<usize> = (0..n_detections).filter(|&d| ids[d] == usize::MAX).collect();
         if !unmatched.is_empty() {
             let new_count = unmatched.len();
             self.grow_if_needed(self.n_persons + new_count);
@@ -120,7 +137,7 @@ impl IdentityGallery {
 
             for (k, &det) in unmatched.iter().enumerate() {
                 let new_person = self.n_persons + k;
-                ids[det] = Some(new_person);
+                ids[det] = new_person;
                 self.embeddings_buf.row_mut(new_person).assign(&embeddings.column(det));
                 new_sim[new_person] = f32::NAN;
             }
@@ -128,7 +145,7 @@ impl IdentityGallery {
             self.last_similarity = new_sim;
         }
 
-        ids.into_iter().map(|id| id.unwrap()).collect()
+        ids
     }
 
     /// Update known persons' embeddings via similarity-weighted EMA.
