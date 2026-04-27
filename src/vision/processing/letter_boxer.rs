@@ -11,6 +11,7 @@ pub struct LetterBoxer {
     scale: f32,
     new_w: u32,
     new_h: u32,
+    canvas: RgbImage,
 }
 
 impl LetterBoxer {
@@ -20,20 +21,27 @@ impl LetterBoxer {
         let (ih, iw) = input_size;
         let (h, w) = target_size;
         let scale = (h as f32 / ih as f32).min(w as f32 / iw as f32);
-        Self { target_h: h, target_w: w, scale, new_w: (iw as f32 * scale) as u32, new_h: (ih as f32 * scale) as u32 }
+        let canvas: RgbImage = ImageBuffer::from_pixel(w, h, Rgb([0u8, 0, 0]));
+        Self { target_h: h, target_w: w, scale, new_w: (iw as f32 * scale) as u32, new_h: (ih as f32 * scale) as u32, canvas }
     }
 
     /// Resize and place top-left on a black canvas of the target size.
     #[must_use]
-    pub fn process(&self, image: &RgbImage) -> RgbImage {
+    pub fn process(&mut self, image: &RgbImage) -> RgbImage {
         let resized = imageops::resize(image, self.new_w, self.new_h, imageops::FilterType::Triangle);
-        let mut canvas: RgbImage = ImageBuffer::from_pixel(self.target_w, self.target_h, Rgb([0u8, 0, 0]));
-        for y in 0..self.new_h {
-            for x in 0..self.new_w {
-                canvas.put_pixel(x, y, *resized.get_pixel(x, y));
-            }
+        if self.new_w == self.target_w && self.new_h == self.target_h {
+            return resized;
         }
-        canvas
+        let dst = self.canvas.as_mut();
+        let src = resized.as_raw();
+        let stride_dst = (self.target_w * 3) as usize;
+        let stride_src = (self.new_w * 3) as usize;
+        for y in 0..self.new_h as usize {
+            let d = y * stride_dst;
+            let s = y * stride_src;
+            dst[d..d + stride_src].copy_from_slice(&src[s..s + stride_src]);
+        }
+        self.canvas.clone()
     }
 
     /// Reverse letterboxing: un-normalise `[y1, x1, y2, x2, ...]` rows to original pixel coords.
@@ -55,7 +63,7 @@ mod tests {
 
     #[test]
     fn smoke_process_does_not_panic() {
-        let lb = LetterBoxer::new((480, 640), (416, 416));
+        let mut lb = LetterBoxer::new((480, 640), (416, 416));
         let out = lb.process(&RgbImage::new(640, 480));
         assert_eq!(out.dimensions(), (416, 416));
     }
