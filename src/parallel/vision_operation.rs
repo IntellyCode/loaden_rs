@@ -47,7 +47,11 @@ impl VisionProfile {
     }
 
     /// Emit tab entries if the interval has been reached, then reset.
+    /// An interval of 0 means profiling is disabled (Python parity: `if not self.profile_interval: return`).
     fn emit_if_due(&mut self) {
+        if self.interval == 0 {
+            return;
+        }
         self.frame_count += 1;
         if self.frame_count < self.interval {
             return;
@@ -105,7 +109,7 @@ impl VisionOperation {
             reid: ReIdAssigner::new(&vcfg.reid, Arc::clone(&hw)),
             vision_processor,
         });
-        Self { context, hw, pipeline: Some(pipeline), name: "VisionOperation".to_string(), profile: VisionProfile::new(vcfg.profile_interval.max(1)), recording }
+        Self { context, hw, pipeline: Some(pipeline), name: "VisionOperation".to_string(), profile: VisionProfile::new(vcfg.profile_interval), recording }
     }
 
     fn stub(context: Arc<Context<VisionSnapshot>>, hw: Arc<HardwareContext>) -> Self {
