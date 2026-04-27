@@ -5,6 +5,7 @@
 )]
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use crate::config::VisionProcessorSchema;
 use crate::core::FramePoint;
@@ -24,7 +25,7 @@ pub struct TrackedPerson {
 /// Depth frame paired with per-person bbox+depth map; the planner's input.
 #[derive(Clone)]
 pub struct VisionSnapshot {
-    pub depth_frame: DepthFrame,
+    pub depth_frame: Arc<DepthFrame>,
     pub tracks: HashMap<i32, TrackedPerson>,
 }
 
@@ -43,10 +44,10 @@ impl VisionProcessor {
     }
 }
 
-impl DataProcessor<(&DepthFrame, &ndarray::Array2<f32>), VisionSnapshot> for VisionProcessor {
+impl DataProcessor<(Arc<DepthFrame>, &ndarray::Array2<f32>), VisionSnapshot> for VisionProcessor {
     /// Extract depth per track; return bbox corners + depth for each person.
     #[allow(clippy::cast_possible_truncation)]
-    fn process(&self, payload: (&DepthFrame, &ndarray::Array2<f32>)) -> VisionSnapshot {
+    fn process(&self, payload: (Arc<DepthFrame>, &ndarray::Array2<f32>)) -> VisionSnapshot {
         let (depth_frame, tracks) = payload;
 
         let persons: HashMap<i32, TrackedPerson> = tracks.outer_iter().map(|row| {
@@ -70,7 +71,7 @@ impl DataProcessor<(&DepthFrame, &ndarray::Array2<f32>), VisionSnapshot> for Vis
             })
         }).collect();
 
-        VisionSnapshot { depth_frame: depth_frame.clone(), tracks: persons }
+        VisionSnapshot { depth_frame: Arc::clone(&depth_frame), tracks: persons }
     }
 }
 
@@ -92,17 +93,17 @@ mod tests {
     #[test]
     fn test_vision_processor_empty_tracks_returns_empty_map() {
         let processor = make_processor();
-        let depth_frame = DepthFrame::new(ndarray::Array2::zeros((48, 64)));
+        let depth_frame = Arc::new(DepthFrame::new(ndarray::Array2::zeros((48, 64))));
         let tracks = ndarray::Array2::<f32>::zeros((0, 5));
-        let snap = processor.process((&depth_frame, &tracks));
+        let snap = processor.process((depth_frame, &tracks));
         assert!(snap.tracks.is_empty());
     }
 
     #[test]
     fn test_vision_processor_single_track_returns_bbox_and_depth() {
         let processor = make_processor();
-        let depth_frame = DepthFrame::new(ndarray::Array2::<u16>::from_elem((48, 64), 2000u16));
-        let snap = processor.process((&depth_frame, &single_track(10.0, 20.0, 30.0, 40.0, 1.0)));
+        let depth_frame = Arc::new(DepthFrame::new(ndarray::Array2::<u16>::from_elem((48, 64), 2000u16)));
+        let snap = processor.process((depth_frame, &single_track(10.0, 20.0, 30.0, 40.0, 1.0)));
         let person = snap.tracks[&1];
         assert_eq!(person.person_id, 1);
         assert_eq!(person.bbox.0, FramePoint { x: 20, y: 10 });
@@ -111,21 +112,21 @@ mod tests {
     }
 
     #[test]
-    fn test_vision_processor_depth_frame_cloned_into_snapshot() {
+    fn test_vision_processor_depth_frame_arc_into_snapshot() {
         let processor = make_processor();
-        let depth_frame = DepthFrame::new(ndarray::Array2::<u16>::from_elem((48, 64), 1500u16));
-        let snap = processor.process((&depth_frame, &single_track(5.0, 5.0, 20.0, 20.0, 2.0)));
+        let depth_frame = Arc::new(DepthFrame::new(ndarray::Array2::<u16>::from_elem((48, 64), 1500u16)));
+        let snap = processor.process((depth_frame, &single_track(5.0, 5.0, 20.0, 20.0, 2.0)));
         assert_eq!(snap.depth_frame.data.shape(), &[48, 64]);
     }
 
     #[test]
     fn test_vision_processor_multiple_tracks() {
         let processor = make_processor();
-        let depth_frame = DepthFrame::new(ndarray::Array2::<u16>::from_elem((48, 64), 1500u16));
+        let depth_frame = Arc::new(DepthFrame::new(ndarray::Array2::<u16>::from_elem((48, 64), 1500u16)));
         let mut tracks = ndarray::Array2::<f32>::zeros((2, 5));
         tracks[[0,0]] = 5.0; tracks[[0,1]] = 5.0; tracks[[0,2]] = 20.0; tracks[[0,3]] = 20.0; tracks[[0,4]] = 5.0;
         tracks[[1,0]] = 5.0; tracks[[1,1]] = 40.0; tracks[[1,2]] = 20.0; tracks[[1,3]] = 55.0; tracks[[1,4]] = 6.0;
-        let snap = processor.process((&depth_frame, &tracks));
+        let snap = processor.process((depth_frame, &tracks));
         assert_eq!(snap.tracks.len(), 2);
         assert!(snap.tracks.contains_key(&5) && snap.tracks.contains_key(&6));
     }

@@ -207,8 +207,9 @@ mod tests {
 
     fn make_depth_snapshot(depth_val: u16) -> VisionSnapshot {
         use std::collections::HashMap;
+        use std::sync::Arc;
         VisionSnapshot {
-            depth_frame: crate::hardware::DepthFrame::new(ndarray::Array2::<u16>::from_elem((48, 64), depth_val)),
+            depth_frame: Arc::new(crate::hardware::DepthFrame::new(ndarray::Array2::<u16>::from_elem((48, 64), depth_val))),
             tracks: HashMap::new(),
         }
     }
