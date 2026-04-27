@@ -166,18 +166,15 @@ impl VisionOperation {
             .unwrap_or_else(|| RgbImage::new(w as u32, h as u32))
     }
 
-    fn parse_yolo_output(raw: &ndarray::Array<f32, IxDyn>) -> Vec<Array2<f32>> {
+    /// Extract a single class slice from a 3-D YOLO output tensor.
+    fn parse_yolo_class(raw: &ndarray::Array<f32, IxDyn>, class_id: usize) -> Array2<f32> {
         let shape = raw.shape();
         match shape.len() {
-            3 => {
-                let (nc, md, ncols) = (shape[0], shape[1], shape[2]);
-                (0..nc).map(|c| {
-                    let rows: Vec<f32> = raw.slice(s![c, .., ..]).iter().copied().collect();
-                    Array2::from_shape_vec((md, ncols), rows).unwrap_or_else(|_| Array2::zeros((0, ncols)))
-                }).collect()
-            }
-            2 => { warn!("VisionOperation: 2-D YOLO output shape {:?} not yet supported", shape); vec![] }
-            _ => { warn!("VisionOperation: unexpected YOLO output shape {:?}", shape); vec![] }
+            3 => raw.slice(s![class_id, .., ..])
+                    .to_owned()
+                    .into_dimensionality::<ndarray::Ix2>()
+                    .expect("3D slice → 2D"),
+            _ => { warn!("VisionOperation: unexpected YOLO output shape {:?}", shape); Array2::zeros((0, 0)) }
         }
     }
 
@@ -240,10 +237,10 @@ impl VisionOperation {
             Err(err) => { warn!(error=%err, "VisionOperation: YOLO inference failed; skipping frame"); self.context.write(HashMap::new()); return; }
         };
         let t_inference = Instant::now();
-        let det_per_class = Self::parse_yolo_output(&raw_detections);
-        if det_per_class.is_empty() { self.context.write(HashMap::new()); return; }
+        let class_dets = Self::parse_yolo_class(&raw_detections, p.find_class.class_id);
+        if class_dets.ncols() == 0 { self.context.write(HashMap::new()); return; }
 
-        let mut filtered: Array2<f32> = p.find_class.process(det_per_class.as_slice());
+        let mut filtered: Array2<f32> = p.find_class.process_class(&class_dets);
         p.letterboxer.reverse(&mut filtered);
         let n_det = filtered.nrows();
         if n_det == 0 {
