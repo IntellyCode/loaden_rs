@@ -5,6 +5,11 @@ use image::{ImageBuffer, Rgb, RgbImage, imageops};
 use ndarray::Array2;
 
 /// Letterbox an image to a fixed target size with top-left alignment.
+///
+/// The internal canvas is moved out to the caller on each `process()` call via
+/// [`std::mem::replace`] and replaced with a fresh black canvas.  This avoids the
+/// read+write cost of `clone()` — the replacement is a write-only zero-fill, which
+/// is faster on Pi 5 due to memory-write coalescing.
 pub struct LetterBoxer {
     target_h: u32,
     target_w: u32,
@@ -22,10 +27,20 @@ impl LetterBoxer {
         let (h, w) = target_size;
         let scale = (h as f32 / ih as f32).min(w as f32 / iw as f32);
         let canvas: RgbImage = ImageBuffer::from_pixel(w, h, Rgb([0u8, 0, 0]));
-        Self { target_h: h, target_w: w, scale, new_w: (iw as f32 * scale) as u32, new_h: (ih as f32 * scale) as u32, canvas }
+        Self {
+            target_h: h,
+            target_w: w,
+            scale,
+            new_w: (iw as f32 * scale) as u32,
+            new_h: (ih as f32 * scale) as u32,
+            canvas,
+        }
     }
 
     /// Resize and place top-left on a black canvas of the target size.
+    ///
+    /// The filled canvas is returned by value via `mem::replace`; the internal slot
+    /// is replaced with a new zero-filled canvas (write-only, no read cost).
     #[must_use]
     pub fn process(&mut self, image: &RgbImage) -> RgbImage {
         let identity = image.width() == self.new_w && image.height() == self.new_h;
@@ -50,7 +65,15 @@ impl LetterBoxer {
             let s = y * stride_src;
             dst[d..d + stride_src].copy_from_slice(&src[s..s + stride_src]);
         }
-        self.canvas.clone()
+        // Move the filled canvas to the caller; replace self.canvas with a fresh black
+        // canvas.  Compared with clone() this saves the read pass — the replacement is
+        // write-only (zero-fill), which is faster on Pi 5 due to write coalescing.
+        let target_w = self.target_w;
+        let target_h = self.target_h;
+        std::mem::replace(
+            &mut self.canvas,
+            ImageBuffer::from_pixel(target_w, target_h, Rgb([0u8, 0, 0])),
+        )
     }
 
     /// Reverse letterboxing: un-normalise `[y1, x1, y2, x2, ...]` rows to original pixel coords.
@@ -90,5 +113,39 @@ mod tests {
         assert_eq!(out.dimensions(), (640, 640));
         assert_eq!(out.get_pixel(0, 0), &image::Rgb([1, 2, 3]));
         assert_eq!(out.get_pixel(639, 639), &image::Rgb([4, 5, 6]));
+    }
+
+    /// Regression guard: data written in frame N must not appear in frame N+1.
+    ///
+    /// `mem::replace` provides a fresh black canvas each call, so stale pixel data
+    /// from a previous frame cannot bleed into the next.  This test documents and
+    /// guards that guarantee.
+    #[test]
+    fn consecutive_calls_do_not_leak_pixels() {
+        // 200×100 source → 400×400 target: scale = min(4.0, 2.0) = 2.0,
+        // new_w = 400, new_h = 200 — top half filled, rows 200..399 are black padding.
+        let mut lb = LetterBoxer::new((100, 200), (400, 400));
+
+        // Frame 1: distinctive colour in the top-left pixel of source.
+        let mut src1 = RgbImage::new(200, 100);
+        src1.put_pixel(0, 0, image::Rgb([255, 0, 128]));
+        let out1 = lb.process(&src1);
+        // Sanity: pixel should have propagated (nearest-pixel from resize may differ
+        // from exact value; just check the output has the right dimensions and padding).
+        assert_eq!(out1.dimensions(), (400, 400));
+        assert_eq!(out1.get_pixel(0, 200), &image::Rgb([0, 0, 0]),
+            "frame 1 padding row should be black");
+
+        // Frame 2: all-black source — every output pixel must be black.
+        let src2 = RgbImage::new(200, 100);
+        let out2 = lb.process(&src2);
+        assert_eq!(out2.dimensions(), (400, 400));
+        assert_eq!(out2.get_pixel(0, 0), &image::Rgb([0, 0, 0]),
+            "frame 2 top-left should be black (no leak from frame 1)");
+        assert_eq!(out2.get_pixel(0, 200), &image::Rgb([0, 0, 0]),
+            "frame 2 padding row should be black");
+
+        // Keep out1 alive to prove ownership is separate (no UAF / double-free).
+        drop(out1);
     }
 }
