@@ -60,15 +60,14 @@ impl TrackingPipeline {
         let Some(ref mut inference) = self.inference else {
             return self.tracker.update(&Array2::<f32>::zeros((0, 6)));
         };
-        let letterboxed = self.letterboxer.process(rgb_image);
-        let (lh, lw) = letterboxed.dimensions();
-        let img_arr = ndarray::Array::from_shape_vec(
-            IxDyn(&[lh as usize, lw as usize, 3]),
-            letterboxed.into_raw(),
-        )
-        .unwrap_or_else(|_| ndarray::Array::zeros(IxDyn(&[lh as usize, lw as usize, 3])));
+        // process() returns &[u8] into the persistent canvas — no heap allocation.
+        let lh = self.letterboxer.target_h() as usize;
+        let lw = self.letterboxer.target_w() as usize;
+        let input_shape = [lh, lw, 3];
+        let letterboxed_slice = self.letterboxer.process(rgb_image);
 
-        let raw_detections = match inference.infer(&img_arr) {
+        // infer_bytes avoids wrapping in Array and, on Hailo, skips the input_buffer copy.
+        let raw_detections = match inference.infer_bytes(letterboxed_slice, &input_shape) {
             Ok(d) => d,
             Err(err) => {
                 warn!(error=%err, "TrackingPipeline: YOLO inference failed; skipping frame");

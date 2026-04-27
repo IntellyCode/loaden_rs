@@ -1128,6 +1128,7 @@ version = "0.1.0"
 dependencies = [
  "approx",
  "arc-swap",
+ "bytemuck",
  "crossterm",
  "ctrlc",
  "fast_image_resize",
