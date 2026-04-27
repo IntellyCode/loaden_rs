@@ -24,11 +24,18 @@ impl DepthFromPercentileAvg {
 
 impl DepthAnalyzer for DepthFromPercentileAvg {
     fn extract_depth(&self, depth: &Array2<u16>, fp1: FramePoint, fp2: FramePoint) -> CameraPoint {
-        let mid_x = i32::midpoint(fp1.x, fp2.x);
-        let mid_y = i32::midpoint(fp1.y, fp2.y);
+        let (h, w) = (depth.shape()[0] as i32, depth.shape()[1] as i32);
+        let x1 = fp1.x.clamp(0, w - 1);
+        let x2 = fp2.x.clamp(0, w - 1);
+        let y1 = fp1.y.clamp(0, h - 1);
+        let y2 = fp2.y.clamp(0, h - 1);
+        let (x1, x2) = (x1.min(x2), x1.max(x2));
+        let (y1, y2) = (y1.min(y2), y1.max(y2));
+        let mid_x = i32::midpoint(x1, x2);
+        let mid_y = i32::midpoint(y1, y2);
         let region = depth.slice(ndarray::s![
-            fp1.y as usize..=fp2.y as usize,
-            fp1.x as usize..=fp2.x as usize
+            y1 as usize..=y2 as usize,
+            x1 as usize..=x2 as usize
         ]);
         let mut non_zeros: Vec<u16> = region.iter().copied().filter(|&v| v != 0).collect();
         let valid_count = non_zeros.len();
@@ -97,5 +104,18 @@ mod tests {
     #[test]
     fn test_depth_from_min_avg_raises_when_min_percentage_gt_max_percentage() {
         assert!(DepthFromPercentileAvg::new(0.4, 0.2).is_err());
+    }
+
+    #[test]
+    fn test_depth_from_percentile_avg_does_not_panic_when_bbox_exceeds_frame_bounds() {
+        let minavg = DepthFromPercentileAvg::new(0.0, 1.0).unwrap();
+        let d = array![
+            [1000u16, 2000, 3000],
+            [4000,    5000, 6000],
+            [7000,    8000, 9000],
+        ];
+        // fp2 way past the 3×3 frame — must clamp, not panic
+        let result = minavg.extract_depth(&d, fp(0, 0), fp(10000, 10000));
+        assert!(result.depth > 0.0, "expected non-zero depth from fully valid frame");
     }
 }

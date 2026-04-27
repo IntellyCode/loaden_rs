@@ -21,16 +21,23 @@ impl DepthFromCenterWindow {
 
 impl DepthAnalyzer for DepthFromCenterWindow {
     fn extract_depth(&self, depth: &Array2<u16>, fp1: FramePoint, fp2: FramePoint) -> CameraPoint {
-        let center_x = i32::midpoint(fp1.x, fp2.x);
-        let center_y = i32::midpoint(fp1.y, fp2.y);
-        let width = f64::from(fp2.x - fp1.x + 1);
-        let height = f64::from(fp2.y - fp1.y + 1);
+        let (h, w) = (depth.shape()[0] as i32, depth.shape()[1] as i32);
+        let bx1 = fp1.x.clamp(0, w - 1);
+        let bx2 = fp2.x.clamp(0, w - 1);
+        let by1 = fp1.y.clamp(0, h - 1);
+        let by2 = fp2.y.clamp(0, h - 1);
+        let (bx1, bx2) = (bx1.min(bx2), bx1.max(bx2));
+        let (by1, by2) = (by1.min(by2), by1.max(by2));
+        let center_x = i32::midpoint(bx1, bx2);
+        let center_y = i32::midpoint(by1, by2);
+        let width = f64::from(bx2 - bx1 + 1);
+        let height = f64::from(by2 - by1 + 1);
         let win_w = ((width * self.width_ratio) as i32).max(1);
         let win_h = ((height * self.height_ratio) as i32).max(1);
-        let x1 = (center_x - win_w / 2).max(fp1.x) as usize;
-        let y1 = (center_y - win_h / 2).max(fp1.y) as usize;
-        let x2 = (x1 as i32 + win_w - 1).min(fp2.x) as usize;
-        let y2 = (y1 as i32 + win_h - 1).min(fp2.y) as usize;
+        let x1 = (center_x - win_w / 2).max(bx1) as usize;
+        let y1 = (center_y - win_h / 2).max(by1) as usize;
+        let x2 = (x1 as i32 + win_w - 1).min(bx2) as usize;
+        let y2 = (y1 as i32 + win_h - 1).min(by2) as usize;
         let window = depth.slice(ndarray::s![y1..=y2, x1..=x2]);
         let valid: Vec<f64> = window.iter().copied().filter(|&v| v != 0).map(f64::from).collect();
         let z = if valid.is_empty() { 0.0 }
@@ -76,5 +83,18 @@ mod tests {
             [3000, 4000, 5000, 6000, 7000],
             [4000, 5000, 6000, 7000, 8000],
         ];
+    }
+
+    #[test]
+    fn test_depth_from_center_window_does_not_panic_when_bbox_exceeds_frame_bounds() {
+        let center = DepthFromCenterWindow::new(0.5, 0.5);
+        let d = ndarray::array![
+            [1000u16, 2000, 3000],
+            [4000,    5000, 6000],
+            [7000,    8000, 9000],
+        ];
+        // fp2 way past the 3×3 frame — must clamp, not panic
+        let result = center.extract_depth(&d, fp(0, 0), fp(10000, 10000));
+        assert!(result.depth > 0.0, "expected non-zero depth from clamped center window");
     }
 }

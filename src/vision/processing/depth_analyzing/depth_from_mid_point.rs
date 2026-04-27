@@ -10,8 +10,15 @@ pub struct DepthFromMidPoint;
 
 impl DepthAnalyzer for DepthFromMidPoint {
     fn extract_depth(&self, depth: &Array2<u16>, fp1: FramePoint, fp2: FramePoint) -> CameraPoint {
-        let mid_y = i32::midpoint(fp1.y, fp2.y) as usize;
-        let mid_x = i32::midpoint(fp1.x, fp2.x) as usize;
+        let (h, w) = (depth.shape()[0] as i32, depth.shape()[1] as i32);
+        let x1 = fp1.x.clamp(0, w - 1);
+        let x2 = fp2.x.clamp(0, w - 1);
+        let y1 = fp1.y.clamp(0, h - 1);
+        let y2 = fp2.y.clamp(0, h - 1);
+        let (x1, x2) = (x1.min(x2), x1.max(x2));
+        let (y1, y2) = (y1.min(y2), y1.max(y2));
+        let mid_y = i32::midpoint(y1, y2) as usize;
+        let mid_x = i32::midpoint(x1, x2) as usize;
         CameraPoint { x: mid_x as f64, y: mid_y as f64, depth: f64::from(depth[[mid_y, mid_x]]) / 1000.0 }
     }
 }
@@ -51,5 +58,17 @@ mod tests {
     #[test]
     fn test_depth_from_mid_point_returns_full_frame_midpoint() {
         assert_eq!(DepthFromMidPoint.extract_depth(&depth(), fp(0, 0), fp(4, 4)), cp(2.0, 2.0, 4.0));
+    }
+
+    #[test]
+    fn test_depth_from_mid_point_does_not_panic_when_bbox_exceeds_frame_bounds() {
+        let d = array![
+            [1000u16, 2000, 3000],
+            [4000,    5000, 6000],
+            [7000,    8000, 9000],
+        ];
+        // fp2 way past the 3×3 frame — must clamp, not panic
+        let result = DepthFromMidPoint.extract_depth(&d, fp(0, 0), fp(10000, 10000));
+        assert!(result.depth > 0.0, "expected non-zero depth from clamped midpoint");
     }
 }
