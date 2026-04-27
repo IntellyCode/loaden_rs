@@ -241,20 +241,33 @@ impl VisionOperation {
 
         let rgb_image = Self::color_to_rgb_image(&color_frame);
         let t_arrays = Instant::now();
+        self.profile.record("camera",    t_camera.duration_since(t0).as_secs_f64());
+        self.profile.record("arrays",    t_arrays.duration_since(t_camera).as_secs_f64());
 
         let letterboxed = p.letterboxer.process(&rgb_image);
         let t_letterbox = Instant::now();
+        self.profile.record("letterbox", t_letterbox.duration_since(t_arrays).as_secs_f64());
         let (lh, lw) = letterboxed.dimensions();
         let img_arr = ndarray::Array::from_shape_vec(IxDyn(&[lh as usize, lw as usize, 3]), letterboxed.into_raw())
             .unwrap_or_else(|_| ndarray::Array::zeros(IxDyn(&[lh as usize, lw as usize, 3])));
 
         let raw_detections = match p.inference.infer(&img_arr) {
             Ok(d) => d,
-            Err(err) => { warn!(error=%err, "VisionOperation: YOLO inference failed; skipping frame"); self.context.write(HashMap::new()); return; }
+            Err(err) => {
+                warn!(error=%err, "VisionOperation: YOLO inference failed; skipping frame");
+                self.profile.record("inference", 0.0); self.profile.record("tracking", 0.0); self.profile.record("reid", 0.0);
+                self.profile.record("total", t_letterbox.duration_since(t0).as_secs_f64());
+                self.profile.emit_if_due(); self.context.write(HashMap::new()); return;
+            }
         };
         let t_inference = Instant::now();
+        self.profile.record("inference", t_inference.duration_since(t_letterbox).as_secs_f64());
         let class_dets = Self::parse_yolo_class(&raw_detections, p.find_class.class_id);
-        if class_dets.ncols() == 0 { self.context.write(HashMap::new()); return; }
+        if class_dets.ncols() == 0 {
+            self.profile.record("tracking", 0.0); self.profile.record("reid", 0.0);
+            self.profile.record("total", t_inference.duration_since(t0).as_secs_f64());
+            self.profile.emit_if_due(); self.context.write(HashMap::new()); return;
+        }
 
         let mut filtered: Array2<f32> = p.find_class.process_class(&class_dets);
         p.letterboxer.reverse(&mut filtered);
@@ -262,7 +275,9 @@ impl VisionOperation {
         if n_det == 0 {
             let tracks = p.tracker.update(&Array2::<f32>::zeros((0, 6)));
             self.context.write(run_vision_processor(&mut p.vision_processor, &depth_frame, &tracks));
-            return;
+            self.profile.record("tracking", 0.0); self.profile.record("reid", 0.0);
+            self.profile.record("total", t_inference.duration_since(t0).as_secs_f64());
+            self.profile.emit_if_due(); return;
         }
 
         let class_id = p.find_class.class_id as f32;
@@ -287,10 +302,6 @@ impl VisionOperation {
         if let Some(rec) = &mut self.recording { rec.write(&rgb_image); }
         debug!(n_tracks = reid_tracks.nrows(), "VisionOperation: frame processed");
 
-        self.profile.record("camera",    t_camera.duration_since(t0).as_secs_f64());
-        self.profile.record("arrays",    t_arrays.duration_since(t_camera).as_secs_f64());
-        self.profile.record("letterbox", t_letterbox.duration_since(t_arrays).as_secs_f64());
-        self.profile.record("inference", t_inference.duration_since(t_letterbox).as_secs_f64());
         self.profile.record("tracking",  t_tracking.duration_since(t_inference).as_secs_f64());
         self.profile.record("reid",      t_reid.duration_since(t_tracking).as_secs_f64());
         self.profile.record("total",     t_reid.duration_since(t0).as_secs_f64());
