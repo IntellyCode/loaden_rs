@@ -80,25 +80,27 @@ impl IdentityGallery {
 
         if self.n_persons > 0 {
             let similarity = self.active_embeddings().dot(embeddings);
-            let transposed = self.n_persons > n_detections;
-            let (mat_rows, mat_cols) = if transposed { (n_detections, self.n_persons) } else { (self.n_persons, n_detections) };
+            // kuhn_munkres_min requires rows <= columns; pad to square with BLOCKED
+            // when n_persons > n_detections instead of transposing (Python never transposes).
+            let mat_size = self.n_persons.max(n_detections);
 
             #[allow(clippy::cast_possible_truncation)]
-            let cost_fn = |(r, c): (usize, usize)| -> i64 {
-                let (person, det) = if transposed { (c, r) } else { (r, c) };
+            let cost_fn = |(person, det): (usize, usize)| -> i64 {
+                if person >= self.n_persons || det >= n_detections {
+                    return BLOCKED;
+                }
                 let sim = similarity[(person, det)];
                 if sim >= self.similarity_threshold { (-f64::from(sim) * SCALE) as i64 } else { BLOCKED }
             };
 
-            let matrix = Matrix::from_fn(mat_rows, mat_cols, cost_fn);
-            let has_finite = (0..mat_rows).any(|r| (0..mat_cols).any(|c| matrix[(r, c)] < BLOCKED));
+            let matrix = Matrix::from_fn(mat_size, mat_size, cost_fn);
+            let has_finite = (0..self.n_persons).any(|r| (0..n_detections).any(|c| matrix[(r, c)] < BLOCKED));
 
             if has_finite {
                 let (_total, assignments) = kuhn_munkres_min(&matrix);
-                for row in 0..mat_rows {
-                    let col = assignments[row];
-                    let (person, det) = if transposed { (col, row) } else { (row, col) };
-                    if matrix[(row, col)] < BLOCKED {
+                for person in 0..self.n_persons {
+                    let det = assignments[person];
+                    if det < n_detections && matrix[(person, det)] < BLOCKED {
                         let sim = similarity[(person, det)];
                         self.ema_update(person, embeddings.column(det), sim);
                         self.last_similarity[person] = sim;
