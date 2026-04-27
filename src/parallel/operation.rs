@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -19,6 +20,7 @@ pub trait Operation: Send + 'static {
 /// Manages the OS thread lifecycle for an [`Operation`].
 pub struct OperationRunner {
     status: Arc<Mutex<ThreadStatus>>,
+    running: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
     sleep_duration: Duration,
     slow: bool,
@@ -30,6 +32,7 @@ impl OperationRunner {
     pub fn new(name: String, sleep_duration: Duration, slow: bool) -> Self {
         Self {
             status: Arc::new(Mutex::new(ThreadStatus::new())),
+            running: Arc::new(AtomicBool::new(false)),
             thread: None,
             sleep_duration,
             slow,
@@ -42,8 +45,11 @@ impl OperationRunner {
         assert!(self.thread.is_none(), "OperationRunner::start called while a thread is already active");
 
         let status = Arc::clone(&self.status);
+        let running = Arc::clone(&self.running);
         let sleep_duration = self.sleep_duration;
         let slow = self.slow;
+
+        running.store(true, Ordering::Relaxed);
 
         let handle = thread::spawn(move || {
             {
@@ -56,8 +62,7 @@ impl OperationRunner {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 op.on_setup();
                 loop {
-                    let running = status.lock().expect("status mutex poisoned").state == ThreadState::Running;
-                    if !running { break; }
+                    if !running.load(Ordering::Relaxed) { break; }
                     let cont = op.run_loop();
                     if !cont {
                         status.lock().expect("status mutex poisoned").state = ThreadState::Stopping;
@@ -79,6 +84,7 @@ impl OperationRunner {
 
     /// Signal the running thread to exit.
     pub fn request_stop(&self) {
+        self.running.store(false, Ordering::Relaxed);
         self.status.lock().expect("status mutex poisoned").state = ThreadState::Stopping;
     }
 
