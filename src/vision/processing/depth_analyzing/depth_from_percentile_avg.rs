@@ -1,6 +1,8 @@
 //! Depth as mean of a percentile band of non-zero pixels; all casts safe within ≤4K frame bounds.
 #![allow(clippy::cast_possible_truncation, clippy::cast_precision_loss, clippy::cast_sign_loss)]
 
+use std::cell::RefCell;
+
 use ndarray::Array2;
 use crate::core::{CameraPoint, FramePoint};
 use super::depth_analyzer::DepthAnalyzer;
@@ -9,6 +11,8 @@ use super::depth_analyzer::DepthAnalyzer;
 pub struct DepthFromPercentileAvg {
     min_percentage: f64,
     max_percentage: f64,
+    /// Reusable scratch buffer for non-zero pixels; avoids per-call allocation.
+    scratch: RefCell<Vec<u16>>,
 }
 
 impl DepthFromPercentileAvg {
@@ -18,7 +22,7 @@ impl DepthFromPercentileAvg {
         if !(0.0 <= min_percentage && min_percentage < max_percentage && max_percentage <= 1.0) {
             return Err("Require 0.0 <= min_percentage < max_percentage <= 1.0");
         }
-        Ok(Self { min_percentage, max_percentage })
+        Ok(Self { min_percentage, max_percentage, scratch: RefCell::new(Vec::new()) })
     }
 }
 
@@ -37,15 +41,28 @@ impl DepthAnalyzer for DepthFromPercentileAvg {
             y1 as usize..=y2 as usize,
             x1 as usize..=x2 as usize
         ]);
-        let mut non_zeros: Vec<u16> = region.iter().copied().filter(|&v| v != 0).collect();
-        let valid_count = non_zeros.len();
+
+        let mut scratch = self.scratch.borrow_mut();
+        scratch.clear();
+        scratch.extend(region.iter().copied().filter(|&v| v != 0));
+        let valid_count = scratch.len();
         if valid_count == 0 {
             return CameraPoint { x: f64::from(mid_x), y: f64::from(mid_y), depth: 0.0 };
         }
+
         let lower = (valid_count as f64 * self.min_percentage) as usize;
         let upper = ((valid_count as f64 * self.max_percentage) as usize).max(1);
-        non_zeros.sort_unstable();
-        let band = &non_zeros[lower..upper];
+
+        // O(n) expected quickselect instead of O(n log n) full sort.
+        // Partition so scratch[upper-1] is the (upper-1)-th order statistic.
+        let upper_idx = upper.saturating_sub(1).min(scratch.len() - 1);
+        scratch.select_nth_unstable(upper_idx);
+        // Within the prefix [0..=upper_idx], partition so scratch[lower] is the lower-th order statistic.
+        if lower > 0 && lower <= upper_idx {
+            scratch[..=upper_idx].select_nth_unstable(lower);
+        }
+
+        let band = &scratch[lower..=upper_idx];
         let mean = band.iter().map(|&v| f64::from(v)).sum::<f64>() / band.len() as f64;
         CameraPoint { x: f64::from(mid_x), y: f64::from(mid_y), depth: mean / 1000.0 }
     }
