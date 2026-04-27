@@ -3,8 +3,7 @@
 use tracing::debug;
 
 use crate::config::MotionControllerSchema;
-use crate::instructions::base_driver::{SetSpeeds, Stop};
-use crate::instructions::BaseDriverInstruction;
+use crate::instructions::BaseDriverInstr;
 use crate::motion::MotionController;
 use crate::planning::Intent;
 use crate::processing::HumanGuideWorldPoints;
@@ -54,9 +53,9 @@ impl AutonomousPlanner {
         intent
     }
 
-    fn base_instructions(&mut self, snapshot: Option<&HumanGuideWorldPoints>) -> Vec<Box<dyn BaseDriverInstruction>> {
+    fn base_instructions(&mut self, snapshot: Option<&HumanGuideWorldPoints>) -> Vec<BaseDriverInstr> {
         let Some(snapshot) = snapshot else {
-            return vec![Box::new(Stop::new())];
+            return vec![BaseDriverInstr::Stop { done: false }];
         };
 
         self.guide_point_x.update(snapshot.x_guide);
@@ -76,12 +75,13 @@ impl AutonomousPlanner {
         crate::logs::tab("Planner:speed", &format!("{speed:.1}"));
         crate::logs::tab("Planner:angular", &format!("{angular:.1}"));
 
-        vec![Box::new(SetSpeeds::new(
-            speed + angular,
-            speed - angular,
-            speed + angular,
-            speed - angular,
-        ))]
+        vec![BaseDriverInstr::SetSpeeds {
+            fl: speed + angular,
+            fr: speed - angular,
+            bl: speed + angular,
+            br: speed - angular,
+            done: false,
+        }]
     }
 }
 

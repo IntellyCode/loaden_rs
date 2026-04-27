@@ -59,8 +59,7 @@ impl Executor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::instructions::base_driver::Straight;
-    use crate::instructions::BaseDriverActions;
+    use crate::instructions::{BaseDriverActions, BaseDriverInstr};
     use crate::parallel::BaseDriverOperation;
     use std::sync::Arc;
 
@@ -87,7 +86,7 @@ mod tests {
         let op_ref = Arc::clone(caps.get("0").unwrap());
         let executor = Executor::new(caps);
         let mut intent = Intent::new();
-        intent.insert("0".to_string(), vec![Box::new(Straight::new(50.0))]);
+        intent.insert("0".to_string(), vec![BaseDriverInstr::Straight { value: 50.0, done: false }]);
         executor.execute(intent).expect("execute should succeed");
         assert_eq!(op_ref.instruction_queue.len(), 1);
     }
@@ -96,7 +95,7 @@ mod tests {
     fn test_execute_returns_error_for_unknown_key() {
         let executor = Executor::new(make_capabilities());
         let mut intent = Intent::new();
-        intent.insert("unknown".to_string(), vec![Box::new(Straight::new(0.0))]);
+        intent.insert("unknown".to_string(), vec![BaseDriverInstr::Straight { value: 0.0, done: false }]);
         assert!(executor.execute(intent).is_err());
     }
 }
