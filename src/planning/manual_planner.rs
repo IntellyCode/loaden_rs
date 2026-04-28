@@ -11,20 +11,21 @@ const DEADBAND: f64 = 2.0;
 /// Produces a motion `Intent` for each controller snapshot.
 pub struct ManualPlanner {
     base_op_id: String,
+    prev_y_button: i32,
 }
 
 impl ManualPlanner {
     /// Construct targeting the given operation ID.
     #[must_use]
     pub fn new(base_op_id: String) -> Self {
-        Self { base_op_id }
+        Self { base_op_id, prev_y_button: 0 }
     }
 
     /// Produce a motion intent from the current controller snapshot.
     #[must_use]
-    pub fn step(&self, snapshot: &HashMap<String, Option<f64>>) -> Intent {
+    pub fn step(&mut self, snapshot: &HashMap<String, Option<f64>>) -> Intent {
         let mut intent: Intent = HashMap::new();
-        let instrs = Self::base_instructions(snapshot);
+        let instrs = self.base_instructions(snapshot);
         if !instrs.is_empty() {
             intent.insert(self.base_op_id.clone(), instrs);
         }
@@ -32,19 +33,27 @@ impl ManualPlanner {
     }
 
     #[allow(clippy::float_cmp)]
-    fn base_instructions(snapshot: &HashMap<String, Option<f64>>) -> Vec<BaseDriverInstr> {
+    fn base_instructions(&mut self, snapshot: &HashMap<String, Option<f64>>) -> Vec<BaseDriverInstr> {
         let mut instructions: Vec<BaseDriverInstr> = Vec::new();
         let mut all_zero = true;
         let mut ltb: usize = 0;
 
         // Process keys in insertion order to match Python dict order.
-        for key in &["left_thumb_button", "left_stick_x", "left_stick_y", "x_button"] {
+        for key in &["left_thumb_button", "left_stick_x", "left_stick_y", "x_button", "y_button"] {
             let value = match snapshot.get(*key) {
                 Some(Some(v)) => *v,
                 _ => continue,
             };
 
-            if *key == "x_button" && value == 1.0 {
+            if *key == "y_button" {
+                let v_int = if value == 1.0 { 1 } else { 0 };
+                if v_int == 1 && self.prev_y_button == 0 {
+                    instructions.push(BaseDriverInstr::Dance { speed: 20.0, frame: 0 });
+                    all_zero = false;
+                }
+                self.prev_y_button = v_int;
+                continue;
+            } else if *key == "x_button" && value == 1.0 {
                 instructions.push(BaseDriverInstr::Stop { done: false });
                 all_zero = false;
                 break;
@@ -127,5 +136,21 @@ mod tests {
         let instrs = planner().step(&HashMap::new()).remove("0").unwrap();
         assert_eq!(instrs.len(), 1);
         assert_eq!(instrs[0].name(), "Straight");
+    }
+
+    #[test]
+    fn test_y_button_rising_edge_emits_dance() {
+        let mut p = planner();
+        // First press: rising edge → Dance.
+        let instrs = p.step(&snap(&[("y_button", 1.0)])).remove("0").unwrap();
+        assert_eq!(instrs.len(), 1);
+        assert_eq!(instrs[0].name(), "Dance");
+        // Hold: no new Dance.
+        let instrs2 = p.step(&snap(&[("y_button", 1.0)])).remove("0").unwrap();
+        assert_eq!(instrs2[0].name(), "Straight"); // all_zero path
+        // Release then press again: new Dance.
+        let _ = p.step(&snap(&[("y_button", 0.0)]));
+        let instrs3 = p.step(&snap(&[("y_button", 1.0)])).remove("0").unwrap();
+        assert_eq!(instrs3[0].name(), "Dance");
     }
 }
