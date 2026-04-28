@@ -2,6 +2,9 @@
 
 use crate::instructions::BaseDriverActions;
 
+/// Number of frames per dance phase; matches Python `_PHASE_FRAMES`.
+const DANCE_PHASE_FRAMES: u32 = 120;
+
 /// Stack-allocated instruction for the mecanum base driver.
 #[derive(Debug, Clone, Copy)]
 pub enum BaseDriverInstr {
@@ -17,6 +20,8 @@ pub enum BaseDriverInstr {
     Strafe { value: f64, done: bool },
     /// Move forward/backward; positive = forward.
     Straight { value: f64, done: bool },
+    /// Three-phase dance sequence: rotate → straight → strafe.
+    Dance { speed: f64, frame: u32 },
 }
 
 impl BaseDriverInstr {
@@ -29,6 +34,7 @@ impl BaseDriverInstr {
             Self::Rotate { .. } => "Rotate",
             Self::Strafe { .. } => "Strafe",
             Self::Straight { .. } => "Straight",
+            Self::Dance { .. } => "Dance",
         }
     }
 
@@ -41,6 +47,33 @@ impl BaseDriverInstr {
             Self::Rotate { value, done } => { driver.rotate(*value); *done = true; }
             Self::Strafe { value, done } => { driver.strafe(*value); *done = true; }
             Self::Straight { value, done } => { driver.straight(*value); *done = true; }
+            Self::Dance { speed, frame } => {
+                let total = DANCE_PHASE_FRAMES * 3;
+                if *frame == total {
+                    driver.strafe(0.0);
+                    driver.rotate(0.0);
+                    driver.straight(0.0);
+                    *frame += 1;
+                    return;
+                }
+                if *frame > total { return; }
+                let phase = *frame / DANCE_PHASE_FRAMES;
+                let phase_frame = *frame % DANCE_PHASE_FRAMES;
+                let base_unit = DANCE_PHASE_FRAMES / 4;
+                let direction = if phase_frame < base_unit {
+                    -*speed
+                } else if phase_frame < base_unit * 3 {
+                    *speed
+                } else {
+                    -*speed
+                };
+                match phase {
+                    0 => driver.rotate(direction),
+                    1 => driver.straight(direction),
+                    _ => driver.strafe(direction),
+                }
+                *frame += 1;
+            }
         }
     }
 
@@ -50,6 +83,7 @@ impl BaseDriverInstr {
             Self::Empty => true,
             Self::Stop { done } | Self::Rotate { done, .. } | Self::Strafe { done, .. }
             | Self::Straight { done, .. } | Self::SetSpeeds { done, .. } => *done,
+            Self::Dance { frame, .. } => *frame > DANCE_PHASE_FRAMES * 3,
         }
     }
 }
