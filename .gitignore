@@ -3,3 +3,6 @@
 .env
 .idea/
 .vscode/
+/recordings
+/tmp
+/logs

@@ -7,6 +7,7 @@ mod controller_operation;
 mod sensor_operation;
 mod capabilities;
 mod vision_operation;
+mod led_operation;
 
 pub use status::{ThreadState, ThreadStatus};
 pub use context::{Context, EmptyContextError};
@@ -17,3 +18,4 @@ pub use controller_operation::ControllerOperation;
 pub use sensor_operation::SensorOperation;
 pub use capabilities::Capabilities;
 pub use vision_operation::VisionOperation;
+pub use led_operation::{LedOperation, LedQueue};

@@ -48,7 +48,7 @@ impl ManualPlanner {
             if *key == "y_button" {
                 let v_int = if value == 1.0 { 1 } else { 0 };
                 if v_int == 1 && self.prev_y_button == 0 {
-                    instructions.push(BaseDriverInstr::Dance { speed: 20.0, frame: 0 });
+                    instructions.push(BaseDriverInstr::Dance { speed: 40.0, frame: 0 });
                     all_zero = false;
                 }
                 self.prev_y_button = v_int;

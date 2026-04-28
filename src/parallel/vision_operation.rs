@@ -226,6 +226,7 @@ mod tests {
             controller: vec![ControllerEntrySchema { name: "t".into(), code: "ABS_X".into(), min: None, max: None, default: None, inverted: false }],
             sleep_time: 0.0, recording: false, sensors: HashMap::new(),
             vision: None, autonomous_planner: None, autonomous_parameters: None, motion_controller: None,
+            leds: None,
         }
     }
 

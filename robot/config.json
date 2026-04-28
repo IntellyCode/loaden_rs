@@ -95,6 +95,25 @@
   "sensors": {
     "microprocessor": true
   },
+  "leds": {
+    "pin": "D18",
+    "count": 14,
+    "brightness": 0.3,
+    "flash_seconds": 0.08,
+    "animation_frame_seconds": 0.04,
+    "alive_interval": 8.0,
+    "zones": {
+      "left_eye": [1, 4],
+      "center": [5, 8],
+      "right_eye": [9, 12]
+    },
+    "colors": {
+      "off": [0, 0, 0],
+      "eye": [0, 80, 255],
+      "dim": [0, 20, 60],
+      "flash": [0, 80, 255]
+    }
+  },
   "vision": {
     "profile_interval": 0,
     "camera": {

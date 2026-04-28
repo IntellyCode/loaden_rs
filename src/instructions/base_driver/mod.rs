@@ -3,7 +3,7 @@
 use crate::instructions::BaseDriverActions;
 
 /// Number of frames per dance phase; matches Python `_PHASE_FRAMES`.
-const DANCE_PHASE_FRAMES: u32 = 120;
+const DANCE_PHASE_FRAMES: u32 = 60;
 
 /// Stack-allocated instruction for the mecanum base driver.
 #[derive(Debug, Clone, Copy)]
