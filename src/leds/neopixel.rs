@@ -1,6 +1,6 @@
 //! Backend-agnostic NeoPixel abstraction.
 //!
-//! Production: `Ws281xNeopixel` driving the rpi_ws281x C library (Linux only).
+//! Production: `Ws281xNeopixel` driving the RP1 PIO C library (Linux/Pi5 only).
 //! Simulate / non-Linux: `FakeNeopixel` keeps a logical pixel buffer for tests.
 
 /// Minimal interface used by `LedStrip`.
@@ -31,105 +31,50 @@ impl Neopixel for FakeNeopixel {
     fn show(&mut self) {}
 }
 
-/// Real ws281x-backed pixel strip via vendored rpi_ws281x C library. Linux-only.
+/// Real RP1-PIO-backed pixel strip via vendored Adafruit Pi5 C library. Linux-only.
 #[cfg(all(not(feature = "simulate"), target_os = "linux"))]
 mod ffi {
-    use std::os::raw::{c_int, c_char};
-
-    // Matches ws2811_channel_t in vendor/rpi_ws281x/ws2811.h exactly.
-    #[repr(C)]
-    pub struct ws2811_channel_t {
-        pub gpionum: c_int,
-        pub invert: c_int,
-        pub count: c_int,
-        pub strip_type: c_int,
-        pub leds: *mut u32,
-        pub brightness: u8,
-        pub wshift: u8,
-        pub rshift: u8,
-        pub gshift: u8,
-        pub bshift: u8,
-        pub gamma: *mut u8,
-    }
-
-    pub const RPI_PWM_CHANNELS: usize = 2;
-
-    // Matches ws2811_t in vendor/rpi_ws281x/ws2811.h exactly.
-    // `device` and `rpi_hw` are opaque pointers populated by ws2811_init.
-    #[repr(C)]
-    pub struct ws2811_t {
-        pub render_wait_time: u64,
-        pub device: *mut std::ffi::c_void,
-        pub rpi_hw: *const std::ffi::c_void,
-        pub freq: u32,
-        pub dmanum: c_int,
-        pub channel: [ws2811_channel_t; RPI_PWM_CHANNELS],
-    }
-
-    pub const WS2811_TARGET_FREQ: u32 = 800_000;
-    pub const WS2811_STRIP_GRB: c_int = 0x0008_1000;
-
+    use std::os::raw::{c_int, c_void};
     extern "C" {
-        pub fn ws2811_init(ws: *mut ws2811_t) -> c_int;
-        pub fn ws2811_render(ws: *mut ws2811_t) -> c_int;
-        pub fn ws2811_fini(ws: *mut ws2811_t);
-        pub fn ws2811_get_return_t_str(state: c_int) -> *const c_char;
+        pub fn pi5_strip_init(gpio: c_int, count: usize, err_code: *mut c_int) -> *mut c_void;
+        pub fn pi5_strip_set_pixel(s: *mut c_void, index: usize, rgb: u32);
+        pub fn pi5_strip_render(s: *mut c_void) -> c_int;
+        pub fn pi5_strip_fini(s: *mut c_void);
     }
 }
 
-/// Real ws281x-backed pixel strip. Linux-only because the C library is.
+/// Real RP1-PIO-backed pixel strip. Linux-only because the C library is.
 #[cfg(all(not(feature = "simulate"), target_os = "linux"))]
 pub struct Ws281xNeopixel {
-    ws: Box<ffi::ws2811_t>,
+    handle: *mut std::ffi::c_void,
     count: usize,
+    brightness: f64,
 }
 
 // Safety: `Ws281xNeopixel` is owned exclusively by `LedOperation` on its own thread.
-// The raw pointers inside `ws2811_t` are not shared across threads.
+// The raw pointer `handle` is not shared across threads.
 #[cfg(all(not(feature = "simulate"), target_os = "linux"))]
 unsafe impl Send for Ws281xNeopixel {}
 
 #[cfg(all(not(feature = "simulate"), target_os = "linux"))]
 impl Ws281xNeopixel {
-    /// Build a controller for one channel on the given GPIO pin.
+    /// Build a controller for the given GPIO pin.
     ///
-    /// `brightness` is 0.0–1.0; mapped to ws281x's 0–255 range.
+    /// `brightness` is 0.0–1.0; applied per-pixel in Rust before sending to the
+    /// C shim (the RP1 PIO library has no built-in brightness field).
     ///
     /// # Errors
-    /// Returns an error string if `ws2811_init` fails.
+    /// Returns an error string if `pi5_strip_init` fails.
     pub fn new(pin: i32, count: usize, brightness: f64) -> Result<Self, String> {
-        use std::mem::MaybeUninit;
-        use ffi::*;
-
-        // Safety: we zero the entire struct before handing it to the C library.
-        let mut ws: Box<ws2811_t> = unsafe {
-            let uninit = MaybeUninit::<ws2811_t>::zeroed();
-            Box::new(uninit.assume_init())
-        };
-
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let brightness_u8 = (brightness.clamp(0.0, 1.0) * 255.0) as u8;
-        #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
-        let count_i32 = count as i32;
-
-        ws.freq = WS2811_TARGET_FREQ;
-        ws.dmanum = 10;
-        ws.channel[0].gpionum = pin;
-        ws.channel[0].count = count_i32;
-        ws.channel[0].strip_type = WS2811_STRIP_GRB;
-        ws.channel[0].brightness = brightness_u8;
-        ws.channel[0].invert = 0;
-
-        let ret = unsafe { ws2811_init(ws.as_mut() as *mut ws2811_t) };
-        if ret != 0 {
-            let msg = unsafe {
-                let ptr = ws2811_get_return_t_str(ret);
-                if ptr.is_null() { format!("ws2811_init error code {ret}") }
-                else { std::ffi::CStr::from_ptr(ptr).to_string_lossy().into_owned() }
-            };
-            return Err(msg);
+        use std::os::raw::c_int;
+        let mut err_code: c_int = 0;
+        // Safety: pi5_strip_init is a C function that allocates and returns an
+        // opaque pointer.  We check for NULL before using it.
+        let handle = unsafe { ffi::pi5_strip_init(pin, count, &mut err_code) };
+        if handle.is_null() {
+            return Err(format!("pi5_strip_init failed (err={err_code})"));
         }
-        Ok(Self { ws, count })
+        Ok(Self { handle, count, brightness: brightness.clamp(0.0, 1.0) })
     }
 }
 
@@ -139,16 +84,21 @@ impl Neopixel for Ws281xNeopixel {
 
     fn set_pixel(&mut self, index: usize, color: [u8; 3]) {
         if index >= self.count { return; }
-        let leds = self.ws.channel[0].leds;
-        if leds.is_null() { return; }
-        // The C library format is 0xWWRRGGBB; strip_type=GRB handles wire encoding.
-        // We pass RGB and let the hardware shift handle it.
-        let val = (color[0] as u32) << 16 | (color[1] as u32) << 8 | color[2] as u32;
-        unsafe { leds.add(index).write(val); }
+        // Apply brightness scaling in Rust before handing to the C shim.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let r = (color[0] as f64 * self.brightness) as u8;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let g = (color[1] as f64 * self.brightness) as u8;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let b = (color[2] as f64 * self.brightness) as u8;
+        let rgb: u32 = (r as u32) << 16 | (g as u32) << 8 | b as u32;
+        // Safety: handle is non-null (checked in new()) and index < count.
+        unsafe { ffi::pi5_strip_set_pixel(self.handle, index, rgb); }
     }
 
     fn show(&mut self) {
-        let ret = unsafe { ffi::ws2811_render(self.ws.as_mut() as *mut ffi::ws2811_t) };
+        // Safety: handle is non-null (checked in new()).
+        let ret = unsafe { ffi::pi5_strip_render(self.handle) };
         if ret != 0 {
             tracing::warn!(code = ret, "Ws281xNeopixel: render failed");
         }
@@ -158,6 +108,7 @@ impl Neopixel for Ws281xNeopixel {
 #[cfg(all(not(feature = "simulate"), target_os = "linux"))]
 impl Drop for Ws281xNeopixel {
     fn drop(&mut self) {
-        unsafe { ffi::ws2811_fini(self.ws.as_mut() as *mut ffi::ws2811_t); }
+        // Safety: handle is non-null (checked in new()).
+        unsafe { ffi::pi5_strip_fini(self.handle); }
     }
 }

@@ -213,7 +213,7 @@ impl AutonomousRobot {
 
     fn shutdown(&mut self) {
         info!("AutonomousRobot: shutting down");
-        self.led_event("shutdown");
+        // self.led_event("shutdown");
         // Brief pause so the LedOperation can drain the shutdown effect before its runner stops.
         thread::sleep(Duration::from_millis(50));
         for runner in self.runners.iter().rev() { runner.request_stop(); }
@@ -223,8 +223,14 @@ impl AutonomousRobot {
 
     /// Push an LED event onto the queue; no-op when LEDs are not configured.
     fn led_event(&self, event: &str) {
-        let Some(q) = &self.led_queue else { return };
-        if let Some(instr) = event_instr(event) { q.put(instr); }
+        let Some(q) = &self.led_queue else {
+            warn!(event = event, "led_event: no LED queue — event dropped");
+            return;
+        };
+        if let Some(instr) = event_instr(event) {
+            warn!(event = event, "led_event: queuing");
+            q.put(instr);
+        }
     }
 
     /// Select and track the person with the lowest valid ID; mirrors Python's `_target_snapshot`.
@@ -251,14 +257,21 @@ impl AutonomousRobot {
 /// On Linux without `simulate`, drives a real ws281x strip; otherwise uses an in-memory
 /// `FakeNeopixel` so the rest of the runtime is unchanged on macOS / sim builds.
 fn build_led_runner(config: &Config) -> (Option<Arc<LedQueue>>, Option<OperationRunner>) {
-    let Some(cfg) = config.leds() else { return (None, None) };
+    let Some(cfg) = config.leds() else {
+        warn!("build_led_runner: no 'leds' config block — LEDs disabled");
+        return (None, None);
+    };
+    warn!(pin = %cfg.pin, count = cfg.count, "build_led_runner: configuring LEDs");
 
     #[cfg(all(not(feature = "simulate"), target_os = "linux"))]
     let pixels: Box<dyn crate::leds::Neopixel> = {
         // Strip Adafruit-style "D18" prefix → BCM 18.
         let pin_num: i32 = cfg.pin.trim_start_matches('D').parse().unwrap_or(18);
         match crate::leds::Ws281xNeopixel::new(pin_num, cfg.count as usize, cfg.brightness) {
-            Ok(p) => Box::new(p),
+            Ok(p) => {
+                warn!(pin = pin_num, "build_led_runner: ws281x init OK");
+                Box::new(p)
+            }
             Err(e) => {
                 warn!(error = %e, "build_led_runner: ws281x init failed; using fake backend");
                 Box::new(crate::leds::FakeNeopixel::new(cfg.count as usize))

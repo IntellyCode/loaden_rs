@@ -8,7 +8,7 @@ use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::time::Instant;
 
-use tracing::info;
+use tracing::warn;
 
 use crate::instructions::LedInstr;
 use crate::leds::LedStrip;
@@ -52,7 +52,7 @@ impl LedOperation {
     /// Build with an already-constructed strip; queue starts empty.
     #[must_use]
     pub fn new(strip: LedStrip, alive_interval_secs: f64) -> Self {
-        info!("LedOperation initialized");
+        warn!("LedOperation initialized");
         Self {
             strip,
             queue: std::sync::Arc::new(LedQueue::new(1)),
@@ -104,7 +104,7 @@ impl Operation for LedOperation {
     }
 
     fn on_teardown(&mut self) {
-        self.strip.set_effect("off");
+        // self.strip.set_effect("off");
     }
 
     fn name(&self) -> &str { &self.name }
