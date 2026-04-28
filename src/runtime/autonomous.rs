@@ -194,14 +194,19 @@ impl AutonomousRobot {
         info!("AutonomousRobot: shutdown complete");
     }
 
-    /// Select and track the person with the lowest ID; mirrors Python's `_target_snapshot`.
+    /// Select and track the person with the lowest valid ID; mirrors Python's `_target_snapshot`.
     fn target_person(
         &mut self,
         tracks: &HashMap<i32, TrackedPerson>,
     ) -> Option<TrackedPerson> {
         if tracks.is_empty() { return None; }
-        if let Some(tid) = self.target_id { return tracks.get(&tid).copied(); }
-        let min_id = *tracks.keys().min().expect("tracks is non-empty");
+        if let Some(tid) = self.target_id {
+            if tid == -1 { self.target_id = None; } else { return tracks.get(&tid).copied(); }
+        }
+        let min_id = match tracks.keys().filter(|&&id| id != -1).min() {
+            Some(&id) => id,
+            None => return None,
+        };
         self.target_id = Some(min_id);
         info!(target_id = min_id, "AutonomousRobot: selected target person");
         tracks.get(&min_id).copied()
@@ -226,8 +231,13 @@ mod tests {
     impl TssWrapper {
         fn target_person(&mut self, tracks: &HashMap<i32, TrackedPerson>) -> Option<TrackedPerson> {
             if tracks.is_empty() { return None; }
-            if let Some(tid) = self.target_id { return tracks.get(&tid).copied(); }
-            let min_id = *tracks.keys().min().unwrap();
+            if let Some(tid) = self.target_id {
+                if tid == -1 { self.target_id = None; } else { return tracks.get(&tid).copied(); }
+            }
+            let min_id = match tracks.keys().filter(|&&id| id != -1).min() {
+                Some(&id) => id,
+                None => return None,
+            };
             self.target_id = Some(min_id);
             tracks.get(&min_id).copied()
         }
@@ -240,6 +250,21 @@ mod tests {
         let snap = w.target_person(&tracks);
         assert_eq!(w.target_id, Some(1));
         assert_eq!(snap.unwrap().depth, 1.0);
+    }
+
+    #[test]
+    fn test_does_not_select_negative_one_id() {
+        let mut w = TssWrapper { target_id: None };
+        let tracks: HashMap<_, _> = [(-1, make_person(0.5, -1))].into();
+        assert!(w.target_person(&tracks).is_none());
+        assert!(w.target_id.is_none());
+
+        // -1 alongside a valid id → picks the valid id.
+        let tracks2: HashMap<_, _> = [(-1, make_person(0.5, -1)), (2, make_person(2.0, 2))].into();
+        let mut w2 = TssWrapper { target_id: None };
+        let snap = w2.target_person(&tracks2);
+        assert_eq!(w2.target_id, Some(2));
+        assert_eq!(snap.unwrap().depth, 2.0);
     }
 
     #[test]
