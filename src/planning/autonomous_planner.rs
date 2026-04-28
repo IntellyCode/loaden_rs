@@ -175,6 +175,7 @@ mod tests {
         VfhGuiderSchema {
             angular_resolution_deg: 2.0, top_trim_percent: 0.2, bottom_trim_percent: 0.1,
             robot_width_meters: 0.45, risk_horizon_meters: 1.5, guide_angle_smoothing: 0.9,
+            tau_high: 0.03, tau_low: 0.01,
         }
     }
 
@@ -332,6 +333,8 @@ mod tests {
                         robot_width_meters: 0.45,
                         risk_horizon_meters: 1.5,
                         guide_angle_smoothing: 1.0,
+                        tau_high: 0.03,
+                        tau_low: 0.01,
                     },
                 },
                 MotionControllerSchema {

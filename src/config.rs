@@ -152,12 +152,14 @@ impl VisionTrackerSchema {
     }
 }
 
-/// VFH guider geometry parameters.
+/// VFH guider geometry and static hysteresis parameters.
 #[derive(Debug, Clone, Deserialize, serde::Serialize)]
 pub struct VfhGuiderSchema {
     pub angular_resolution_deg: f64, pub top_trim_percent: f64, pub bottom_trim_percent: f64,
     pub robot_width_meters: f64, pub risk_horizon_meters: f64,
     pub guide_angle_smoothing: f64,
+    pub tau_high: f64,
+    pub tau_low: f64,
 }
 
 /// Vision processor settings (thin pass-through; no configurable fields).

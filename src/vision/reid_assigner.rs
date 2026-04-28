@@ -1,7 +1,7 @@
 //! ReID-based stable person identity assignment with per-person depth smoothing.
 #![allow(clippy::cast_possible_truncation, clippy::cast_precision_loss, clippy::cast_sign_loss)]
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use image::RgbImage;
@@ -12,6 +12,7 @@ use crate::config::VisionReIDSchema;
 use crate::core::FramePoint;
 use crate::hardware::HardwareContext;
 use crate::utils::similarity::l2_normalize;
+use crate::utils::median::Median;
 use crate::vision::{IdentityGallery, PersonTrackMap};
 use crate::vision::inference::InferenceModel;
 use crate::vision::processing::{ReIDPreprocessor, depth_analyzing::{DepthAnalyzer, DepthFromHistogram}};
@@ -21,7 +22,7 @@ use crate::vision::inference::BatchedOnnxInferenceModel;
 #[cfg(all(not(feature = "simulate"), target_os = "linux"))]
 use crate::vision::inference::BatchedHailoInferenceModel;
 
-/// Window of depths kept per person for median smoothing.
+/// Depth smoothing window size per tracked person.
 const DEPTH_SMOOTHING_WINDOW: usize = 10;
 
 /// Assign stable person IDs to tracked bounding boxes using ReID embeddings.
@@ -31,9 +32,7 @@ pub struct ReIdAssigner {
     gallery: IdentityGallery,
     active_tracks: PersonTrackMap,
     depth_analyzer: DepthFromHistogram,
-    depth_history: HashMap<i64, VecDeque<f32>>,
-    /// Reusable scratch buffer for per-person median computation; avoids per-call allocation.
-    depth_sort_scratch: Vec<f32>,
+    depth_medians: HashMap<i64, Median>,
     frame_index: u32,
     reid_refresh_interval: u32,
     reid_range_meters: f32,
@@ -59,8 +58,7 @@ impl ReIdAssigner {
             ),
             active_tracks: PersonTrackMap::new(),
             depth_analyzer: DepthFromHistogram::new(50),
-            depth_history: HashMap::new(),
-            depth_sort_scratch: Vec::with_capacity(DEPTH_SMOOTHING_WINDOW),
+            depth_medians: HashMap::new(),
             frame_index: 0,
             reid_refresh_interval: cfg.refresh_interval,
             reid_range_meters: cfg.reid_range_meters as f32,
@@ -107,13 +105,21 @@ impl ReIdAssigner {
             .map(|&tid| self.active_tracks.person_for(tid).unwrap_or(-1))
             .collect();
 
-        let depths: Vec<f32> = (0..n)
-            .map(|i| {
-                let fp1 = FramePoint { x: tracks[[i, 0]] as i32, y: tracks[[i, 1]] as i32 };
-                let fp2 = FramePoint { x: tracks[[i, 2]] as i32, y: tracks[[i, 3]] as i32 };
-                self.depth_analyzer.extract_depth(depth_data, fp1, fp2).depth as f32
-            })
-            .collect();
+        // Extract depths inline; update per-person Median for identified tracks.
+        let mut depths: Vec<f32> = Vec::with_capacity(n);
+        for i in 0..n {
+            let fp1 = FramePoint { x: tracks[[i, 0]] as i32, y: tracks[[i, 1]] as i32 };
+            let fp2 = FramePoint { x: tracks[[i, 2]] as i32, y: tracks[[i, 3]] as i32 };
+            let raw = self.depth_analyzer.extract_depth(depth_data, fp1, fp2).depth as f32;
+            let pid = person_ids[i];
+            if pid != -1 {
+                let med = self.depth_medians.entry(pid).or_insert_with(|| Median::new(DEPTH_SMOOTHING_WINDOW));
+                med.update(raw);
+                depths.push(med.value());
+            } else {
+                depths.push(raw);
+            }
+        }
 
         // Force refresh if any unidentified person is in range
         let any_unidentified_close = person_ids.iter().zip(depths.iter()).any(|(&pid, &d)| {
@@ -133,8 +139,7 @@ impl ReIdAssigner {
             self.run_reid(rgb_image, tracks, &track_ids, &mut person_ids, &depths, &close_mask);
         }
 
-        let smoothed = self.smooth_depths(&person_ids, &depths);
-        (person_ids, smoothed)
+        (person_ids, depths)
     }
 
     fn run_reid(
@@ -246,10 +251,15 @@ impl ReIdAssigner {
             .collect()
     }
 
-    /// Expose for tests: run depth median smoothing on explicit (id, depth) pairs.
+    /// Expose for tests: update per-person median with (pid, depth) pairs and return smoothed depths.
     #[cfg(test)]
-    pub(super) fn smooth_depths_for_test(&mut self, person_ids: &[i64], depths: &[f32]) -> Vec<f32> {
-        self.smooth_depths(person_ids, depths)
+    pub(super) fn update_depths_for_test(&mut self, person_ids: &[i64], depths: &[f32]) -> Vec<f32> {
+        depths.iter().zip(person_ids.iter()).map(|(&raw, &pid)| {
+            if pid == -1 { return raw; }
+            let med = self.depth_medians.entry(pid).or_insert_with(|| Median::new(DEPTH_SMOOTHING_WINDOW));
+            med.update(raw);
+            med.value()
+        }).collect()
     }
 
     /// Expose for tests: compute quality mask from a raw tracks matrix.
@@ -272,8 +282,7 @@ impl ReIdAssigner {
             gallery: IdentityGallery::new(0.5, 0.5, 512),
             active_tracks: PersonTrackMap::new(),
             depth_analyzer: DepthFromHistogram::new(50),
-            depth_history: HashMap::new(),
-            depth_sort_scratch: Vec::with_capacity(DEPTH_SMOOTHING_WINDOW),
+            depth_medians: HashMap::new(),
             frame_index: 0,
             reid_refresh_interval: 5,
             reid_range_meters: 2.0,
@@ -283,42 +292,6 @@ impl ReIdAssigner {
             min_update_aspect_ratio,
             embedding_dim: 512,
         }
-    }
-
-    fn smooth_depths(&mut self, person_ids: &[i64], depths: &[f32]) -> Vec<f32> {
-        let mut smoothed = depths.to_vec();
-        for (i, &pid) in person_ids.iter().enumerate() {
-            if pid == -1 {
-                continue;
-            }
-            let buf = self.depth_history.entry(pid).or_default();
-            buf.push_back(depths[i]);
-            if buf.len() > DEPTH_SMOOTHING_WINDOW {
-                buf.pop_front();
-            }
-            let len = buf.len();
-            let mid = len / 2;
-            self.depth_sort_scratch.clear();
-            self.depth_sort_scratch.extend(buf.iter().copied());
-            smoothed[i] = if len.is_multiple_of(2) {
-                // Even count: average of elements at sorted positions mid-1 and mid.
-                // First partition so that scratch[mid] is the mid-th order statistic.
-                let (lower_half, hi_elem, _) =
-                    self.depth_sort_scratch.select_nth_unstable_by(mid, f32::total_cmp);
-                let hi_val = *hi_elem;
-                // lower_half now contains exactly the mid elements smaller than hi_val;
-                // find the largest of them (index mid-1 within that slice).
-                let (_, lo_elem, _) =
-                    lower_half.select_nth_unstable_by(mid - 1, f32::total_cmp);
-                (hi_val + *lo_elem) / 2.0
-            } else {
-                // Odd count: single quickselect at the middle index.
-                let (_, median, _) =
-                    self.depth_sort_scratch.select_nth_unstable_by(mid, f32::total_cmp);
-                *median
-            };
-        }
-        smoothed
     }
 }
 
@@ -333,9 +306,9 @@ mod tests {
         // Feed 9 frames at 2.0 m, then 1 spike at 8.0 m (10 values total = full window).
         let pid = 1_i64;
         for _ in 0..9 {
-            assigner.smooth_depths_for_test(&[pid], &[2.0_f32]);
+            assigner.update_depths_for_test(&[pid], &[2.0_f32]);
         }
-        let result = assigner.smooth_depths_for_test(&[pid], &[8.0_f32]);
+        let result = assigner.update_depths_for_test(&[pid], &[8.0_f32]);
         // Median of [2.0 ×9, 8.0 ×1] = 2.0 (10 values; even-count average of 5th and 6th = (2.0+2.0)/2).
         assert!(
             (result[0] - 2.0_f32).abs() < 0.05,
@@ -350,9 +323,9 @@ mod tests {
         let mut assigner = ReIdAssigner::new_for_test(0.6, 0.015, 0.2, 1.2);
         let pid = 2_i64;
         for _ in 0..10 {
-            assigner.smooth_depths_for_test(&[pid], &[3.5_f32]);
+            assigner.update_depths_for_test(&[pid], &[3.5_f32]);
         }
-        let result = assigner.smooth_depths_for_test(&[pid], &[3.5_f32]);
+        let result = assigner.update_depths_for_test(&[pid], &[3.5_f32]);
         assert!(
             (result[0] - 3.5_f32).abs() < 1e-4,
             "steady-state depth should remain 3.5, got {}",
