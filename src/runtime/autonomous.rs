@@ -120,6 +120,19 @@ impl AutonomousRobot {
         })
         .expect("installing Ctrl+C handler");
 
+        {
+            use std::io::{BufRead as _, Write as _};
+            print!("Should I start (Y/N): ");
+            let _ = std::io::stdout().flush();
+            let mut line = String::new();
+            let _ = std::io::stdin().lock().read_line(&mut line);
+            if line.trim().eq_ignore_ascii_case("n") {
+                info!("AutonomousRobot: user declined — stopping");
+                self.shutdown();
+                return;
+            }
+        }
+
         loop {
             if self.shutdown_requested.load(Ordering::SeqCst) {
                 info!("AutonomousRobot: shutdown flag set, exiting loop");
