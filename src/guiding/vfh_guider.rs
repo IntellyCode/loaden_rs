@@ -24,6 +24,10 @@ pub struct VfhGuiderParams {
     pub robot_width_meters: f64,
     pub risk_horizon_meters: f64,
     pub guide_angle_smoothing: f64,
+    /// Static lower hysteresis threshold (VFH+ paper `tau_low`).
+    pub tau_low: f64,
+    /// Static upper hysteresis threshold (VFH+ paper `tau_high`).
+    pub tau_high: f64,
 }
 
 impl From<VfhGuiderSchema> for VfhGuiderParams {
@@ -35,6 +39,8 @@ impl From<VfhGuiderSchema> for VfhGuiderParams {
             robot_width_meters: s.robot_width_meters,
             risk_horizon_meters: s.risk_horizon_meters,
             guide_angle_smoothing: s.guide_angle_smoothing,
+            tau_low: s.tau_low,
+            tau_high: s.tau_high,
         }
     }
 }
@@ -66,8 +72,6 @@ pub struct VfhGuider {
     pub left_angle_boundaries: Array1<f32>,
     pub right_angle_boundaries: Array1<f32>,
     pub pixel_boundaries: Array1<i32>,
-    pub threshold: f64,
-    pub hyst_offset: f64,
     pub guide_angle: EmaScalar,
     prev_angle: f64,
 }
@@ -75,8 +79,6 @@ pub struct VfhGuider {
 impl VfhGuider {
     pub const ROBOT_WIDTH_EPSILON: f64 = 0.01;
     pub const HORIZON_DECAY_SCALAR: f64 = 0.10;
-    pub const MARK_BIN_THRESH_PRCNT: f64 = 0.10;
-    pub const MARK_BIN_HYST_PRCNT: f64 = 0.04;
     pub const CFUNC_GOAL_W: f64 = 5.0;
     pub const CFUNC_PREV_W: f64 = 3.0;
     /// Depth buffer behind the target person used for the VFH pixel mask (Python: `HUMAN_MASK_DEPTH_BUFFER_MM`).
@@ -131,7 +133,7 @@ impl VfhGuider {
             unsafe_bin_mask:                  Array1::<bool>::from_elem(usable_len, false),
             hist_buffer2_f32:                 Array1::<f32>::zeros(usable_len),
             angle_boundaries, left_angle_boundaries, right_angle_boundaries, pixel_boundaries,
-            threshold: 0.0, hyst_offset: 0.0, guide_angle, prev_angle: 0.0,
+            guide_angle, prev_angle: 0.0,
         };
         guider.compute_lookups();
         guider
@@ -174,7 +176,7 @@ impl VfhGuider {
         let goal_depth_mm = (moving_entity.point.depth * 1000.0) as f32;
         let mask_threshold_mm = goal_depth_mm - Self::HUMAN_MASK_OFFSET_MM;
 
-        let (min_avg, _max_avg, spread) = vfh_histogram_kernel(
+        vfh_histogram_kernel(
             &depth_trimmed_view,
             &self.horizontal_angles_lookup.view(),
             &self.wcosxcosy_lookup.view(),
@@ -189,9 +191,6 @@ impl VfhGuider {
             self.params.risk_horizon_meters as f32,
         );
 
-        self.hyst_offset = Self::MARK_BIN_HYST_PRCNT * spread;
-        self.threshold = min_avg + Self::MARK_BIN_THRESH_PRCNT * spread;
-
         let goal_h_angle = ((moving_entity.point.x - f64::from(self.intrinsics.ppx))
             / f64::from(self.intrinsics.fx)).atan();
 
@@ -199,7 +198,7 @@ impl VfhGuider {
             goal_h_angle, self.prev_angle,
             &self.left_angle_boundaries.view(), &self.right_angle_boundaries.view(),
             Self::CFUNC_GOAL_W, Self::CFUNC_PREV_W,
-            self.threshold, self.hyst_offset,
+            self.params.tau_low, self.params.tau_high,
             &self.histogram_usable_view.view(),
             &mut self.unsafe_bin_mask.view_mut(),
             &mut self.hist_buffer2_f32.view_mut(),
@@ -245,7 +244,7 @@ mod tests {
         VfhGuiderParams {
             angular_resolution_deg: 5.0, top_trim_percent: 0.0, bottom_trim_percent: 0.0,
             robot_width_meters: 0.3, risk_horizon_meters: 1.0,
-            guide_angle_smoothing: 1.0,
+            guide_angle_smoothing: 1.0, tau_low: 0.01, tau_high: 0.03,
         }
     }
 
@@ -279,7 +278,7 @@ mod tests {
         let params = VfhGuiderParams {
             angular_resolution_deg: 10.0, top_trim_percent: 0.0, bottom_trim_percent: 0.0,
             robot_width_meters: 0.4, risk_horizon_meters: 2.0,
-            guide_angle_smoothing: 1.0,
+            guide_angle_smoothing: 1.0, tau_low: 0.01, tau_high: 0.03,
         };
         let mut depth = Array2::<u16>::from_elem((height as usize, width as usize), 1500u16);
         for row in 0..height as usize { for col in 0..16 { depth[(row, col)] = 300; } }
@@ -315,12 +314,14 @@ mod tests {
         let schema = VfhGuiderSchema {
             angular_resolution_deg: 2.0, top_trim_percent: 0.2, bottom_trim_percent: 0.1,
             robot_width_meters: 0.45, risk_horizon_meters: 1.5,
-            guide_angle_smoothing: 0.9,
+            guide_angle_smoothing: 0.9, tau_high: 0.03, tau_low: 0.01,
         };
         let params = VfhGuiderParams::from(schema.clone());
         assert_abs_diff_eq!(params.angular_resolution_deg, schema.angular_resolution_deg, epsilon = 1e-12);
         assert_abs_diff_eq!(params.top_trim_percent, schema.top_trim_percent, epsilon = 1e-12);
         assert_abs_diff_eq!(params.guide_angle_smoothing, schema.guide_angle_smoothing, epsilon = 1e-12);
+        assert_abs_diff_eq!(params.tau_high, schema.tau_high, epsilon = 1e-12);
+        assert_abs_diff_eq!(params.tau_low, schema.tau_low, epsilon = 1e-12);
     }
 
     #[test]
@@ -366,7 +367,15 @@ mod tests {
             point: CameraPoint { x: f64::from(width) / 2.0, y: f64::from(height) / 2.0, depth: 2.5 },
             track_id: 1,
         };
-        let mut guider = make_guider(width, height);
+        // Use tau values that discriminate 300 mm (risk≈0.125) vs 3000 mm risk in this scenario.
+        // tau_hi=0.08 marks the highest-risk (left) bins unsafe while right bins (≈0.077) are safe.
+        let params = VfhGuiderParams {
+            angular_resolution_deg: 5.0, top_trim_percent: 0.0, bottom_trim_percent: 0.0,
+            robot_width_meters: 0.3, risk_horizon_meters: 1.0,
+            guide_angle_smoothing: 1.0, tau_low: 0.07, tau_high: 0.08,
+        };
+        let intrinsics = fake_intrinsics(width, height);
+        let mut guider = VfhGuider::new(params, &intrinsics, height as usize, width as usize);
         let gp = guider.point(&entity, 28, 36, &frame);
         // With the left half blocked the guide point must be right of centre.
         assert!(

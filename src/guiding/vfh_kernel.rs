@@ -91,8 +91,8 @@ pub fn vfh_histogram_kernel(
                 let h_angle = horizontal_angles_lookup[col];
                 let li = ((h_angle - expansion_angle) * inv_real_angular_res_rad)
                     .clamp(0.0, max_left_index) as usize;
-                let ri = (((h_angle + expansion_angle) * inv_real_angular_res_rad)
-                    .clamp(0.0, max_right_index) + 1.1) as usize;
+                let ri = ((h_angle + expansion_angle) * inv_real_angular_res_rad)
+                    .clamp(0.0, max_right_index) as usize + 1;
                 contribution_counts_accum_view[li] += 1;
                 contribution_counts_accum_view[ri] -= 1;
                 if !is_masked {
@@ -111,7 +111,7 @@ pub fn vfh_histogram_kernel(
     }
 
     for i in 0..histogram.len() {
-        histogram[i] = histogram_accum_view[i] / contribution_counts_accum_view[i].max(1) as f32;
+        histogram[i] = (histogram_accum_view[i] / contribution_counts_accum_view[i].max(1) as f32).max(0.0);
         contribution_counts[i] = contribution_counts_accum_view[i];
     }
 
@@ -126,7 +126,7 @@ pub fn vfh_histogram_kernel(
 }
 
 /// Evaluate VFH costs and return the minimum-cost safe bin's eval angle.
-/// Two-threshold hysteresis. Returns 0.0 if all bins are unsafe.
+/// Two-threshold hysteresis using static `thresh_lo` / `thresh_hi`. Returns 0.0 if all bins are unsafe.
 #[allow(clippy::too_many_arguments)]
 pub fn vfh_cost_kernel(
     goal_h_angle: f64,
@@ -135,23 +135,21 @@ pub fn vfh_cost_kernel(
     right_angle_boundaries: &ArrayView1<f32>,
     cost_func_goal_weight: f64,
     cost_func_prev_weight: f64,
-    threshold: f64,
-    hyst_offset: f64,
+    thresh_lo: f64,
+    thresh_hi: f64,
     histogram_usable_view: &ArrayView1<f32>,
     unsafe_bin_mask: &mut ArrayViewMut1<bool>,
     hist_buffer2_f32: &mut ArrayViewMut1<f32>,
 ) -> f64 {
     let usable_count = histogram_usable_view.len();
     if usable_count == 0 { return 0.0; }
-    let high_threshold = threshold + hyst_offset;
-    let low_threshold = threshold - hyst_offset;
     let mut guide_angle = 0.0_f64;
     let mut min_cost = f64::INFINITY;
 
     for index in 0..usable_count {
         let bin_risk = histogram_usable_view[index] as f64;
-        let is_unsafe = (bin_risk > high_threshold)
-            || (unsafe_bin_mask[index] && bin_risk > low_threshold);
+        let is_unsafe = (bin_risk > thresh_hi)
+            || (unsafe_bin_mask[index] && bin_risk > thresh_lo);
         unsafe_bin_mask[index] = is_unsafe;
 
         let eval_angle = goal_h_angle
@@ -228,7 +226,7 @@ mod tests {
                     let exp_a = (wcosxcosy[(row, col)] / df).atan();
                     let h = h_angles[col];
                     let li = ((h - exp_a) * inv_rad).clamp(0.0, max_li) as usize;
-                    let ri = (((h + exp_a) * inv_rad).clamp(0.0, max_ri) + 1.1) as usize;
+                    let ri = ((h + exp_a) * inv_rad).clamp(0.0, max_ri) as usize + 1;
                     contrib_acc[li] += 1; contrib_acc[ri] -= 1;
                     if !is_masked {
                         hist_acc[li] += 2_f32.powf(df * exponent_scalar);
@@ -241,7 +239,7 @@ mod tests {
         let mut histogram = Array1::<f32>::zeros(bin_count);
         let mut contrib = Array1::<i32>::zeros(bin_count);
         for i in 0..bin_count {
-            histogram[i] = hist_acc[i] / contrib_acc[i].max(1) as f32;
+            histogram[i] = (hist_acc[i] / contrib_acc[i].max(1) as f32).max(0.0);
             contrib[i] = contrib_acc[i];
         }
         (histogram, contrib, mask)
@@ -395,17 +393,19 @@ mod tests {
 
     #[test]
     fn test_cost_kernel_returns_zero_for_all_safe_bins_at_goal() {
+        // thresh_lo=0.9, thresh_hi=1.1 (static hysteresis — all bins have risk=0 → safe)
         let (left, right, usable, mut mask, mut buf) = make_cost_kernel_inputs(10);
-        let angle = vfh_cost_kernel(0.0, 0.0, &left.view(), &right.view(), 1.2, 0.8, 1.0, 0.1,
+        let angle = vfh_cost_kernel(0.0, 0.0, &left.view(), &right.view(), 1.2, 0.8, 0.9, 1.1,
             &usable.view(), &mut mask.view_mut(), &mut buf.view_mut());
         assert_abs_diff_eq!(angle, 0.0, epsilon = 1e-6);
     }
 
     #[test]
     fn test_cost_kernel_marks_bins_unsafe_above_high_threshold() {
+        // bins with risk=2.0 > thresh_hi=1.1 → unsafe
         let (left, right, mut usable, mut mask, mut buf) = make_cost_kernel_inputs(4);
         usable[1] = 2.0; usable[2] = 2.0;
-        let _ = vfh_cost_kernel(0.0, 0.0, &left.view(), &right.view(), 1.2, 0.8, 1.0, 0.1,
+        let _ = vfh_cost_kernel(0.0, 0.0, &left.view(), &right.view(), 1.2, 0.8, 0.9, 1.1,
             &usable.view(), &mut mask.view_mut(), &mut buf.view_mut());
         assert!(mask[1] && mask[2] && !mask[0] && !mask[3]);
         assert!(buf[1].is_infinite() && buf[2].is_infinite());
@@ -413,18 +413,20 @@ mod tests {
 
     #[test]
     fn test_cost_kernel_hysteresis_keeps_unsafe_above_low_threshold() {
+        // mask[1]=true, risk=0.95 > thresh_lo=0.9 → stays unsafe
         let (left, right, mut usable, mut mask, mut buf) = make_cost_kernel_inputs(4);
         mask[1] = true; usable[1] = 0.95;
-        vfh_cost_kernel(0.0, 0.0, &left.view(), &right.view(), 1.2, 0.8, 1.0, 0.1,
+        vfh_cost_kernel(0.0, 0.0, &left.view(), &right.view(), 1.2, 0.8, 0.9, 1.1,
             &usable.view(), &mut mask.view_mut(), &mut buf.view_mut());
         assert!(mask[1]);
     }
 
     #[test]
     fn test_cost_kernel_hysteresis_clears_below_low_threshold() {
+        // mask[1]=true, risk=0.5 < thresh_lo=0.9 → cleared
         let (left, right, mut usable, mut mask, mut buf) = make_cost_kernel_inputs(4);
         mask[1] = true; usable[1] = 0.5;
-        vfh_cost_kernel(0.0, 0.0, &left.view(), &right.view(), 1.2, 0.8, 1.0, 0.1,
+        vfh_cost_kernel(0.0, 0.0, &left.view(), &right.view(), 1.2, 0.8, 0.9, 1.1,
             &usable.view(), &mut mask.view_mut(), &mut buf.view_mut());
         assert!(!mask[1]);
     }
@@ -433,7 +435,7 @@ mod tests {
     fn test_cost_kernel_all_unsafe_returns_zero() {
         let (left, right, mut usable, mut mask, mut buf) = make_cost_kernel_inputs(3);
         usable.fill(5.0);
-        let angle = vfh_cost_kernel(0.3, 0.1, &left.view(), &right.view(), 1.2, 0.8, 1.0, 0.1,
+        let angle = vfh_cost_kernel(0.3, 0.1, &left.view(), &right.view(), 1.2, 0.8, 0.9, 1.1,
             &usable.view(), &mut mask.view_mut(), &mut buf.view_mut());
         assert_abs_diff_eq!(angle, 0.0, epsilon = 1e-9);
     }
@@ -445,7 +447,7 @@ mod tests {
         let mut m = Array1::<bool>::from_elem(0, false);
         let mut b = Array1::<f32>::zeros(0);
         assert_abs_diff_eq!(
-            vfh_cost_kernel(0.0, 0.0, &l.view(), &r.view(), 1.0, 1.0, 0.5, 0.1,
+            vfh_cost_kernel(0.0, 0.0, &l.view(), &r.view(), 1.0, 1.0, 0.4, 0.6,
                 &u.view(), &mut m.view_mut(), &mut b.view_mut()),
             0.0
         );
@@ -466,13 +468,12 @@ mod tests {
         let mut cc = Array1::<i32>::zeros(bin_count);
         let mut usable = Array1::<f32>::zeros(bin_count - 6);
         let mut mask = Array2::<bool>::from_elem((height, width), false);
-        let (min_avg, _, spread) = vfh_histogram_kernel(
+        vfh_histogram_kernel(
             &depth_raw.view(), &h_angles.view(), &wcosxcosy.view(), &mut mask.view_mut(),
             -0.001, 4.0, bin_count, 2000.0, 4, 5, 500.0,
             &mut ha.view_mut(), &mut ca.view_mut(),
             &mut histogram.view_mut(), &mut cc.view_mut(), &mut usable.view_mut(), 5.0,
         );
-        assert!(spread.is_finite());
 
         let n = usable.len();
         let step = 1.0 / n as f32;
@@ -480,9 +481,10 @@ mod tests {
         let right = Array1::from_shape_fn(n, |i| -0.5 + (i + 1) as f32 * step);
         let mut unsafe_mask = Array1::<bool>::from_elem(n, false);
         let mut cost_buf = Array1::<f32>::zeros(n);
+        // Use static thresholds (tau_lo=0.01, tau_hi=0.03) matching config defaults.
         let guide_angle = vfh_cost_kernel(
             0.2, 0.0, &left.view(), &right.view(), 1.2, 0.8,
-            min_avg + 0.45 * spread, 0.1 * spread,
+            0.01, 0.03,
             &usable.view(), &mut unsafe_mask.view_mut(), &mut cost_buf.view_mut(),
         );
         assert!(guide_angle.is_finite());
