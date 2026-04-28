@@ -11,7 +11,6 @@ use crate::instructions::BaseDriverActions;
 use crate::motion::motor::{DCMotor, MotorError, MotorProtocol};
 
 pub const SPEED_STEP: f64 = 3.0;
-pub const MIN_SPEED_THRESHOLD: f64 = 20.0;
 
 /// Canonical wheel index for the four-wheel mecanum base.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -162,12 +161,7 @@ impl BaseDriver {
         let delta = target_speed - current;
         if delta.abs() < SPEED_STEP && target_speed.abs() < SPEED_STEP { return 0.0; }
         let sign = if delta > 0.0 { 1.0 } else { -1.0 };
-        let mut speed = current + sign * SPEED_STEP;
-        if speed.abs() < MIN_SPEED_THRESHOLD {
-            if target_speed.abs() < MIN_SPEED_THRESHOLD { return 0.0; }
-            speed = sign * MIN_SPEED_THRESHOLD;
-        }
-        speed
+        current + sign * SPEED_STEP
     }
 
     #[must_use]
@@ -274,19 +268,4 @@ mod tests {
         for wheel in WHEEL_ORDER { assert_eq!(driver.current_speeds[wheel as usize], 0.0); }
     }
 
-    #[test]
-    fn test_stiction_jump_from_zero_to_target_above_threshold() {
-        let driver = BaseDriver::new_bare_for_test();
-        assert_eq!(driver.update_speed(Wheel::Fl, 25.0), MIN_SPEED_THRESHOLD);
-        let mut d = BaseDriver::new_bare_for_test();
-        d.straight(25.0); assert_eq!(d.current_speeds[Wheel::Fl as usize], 20.0);
-        d.straight(25.0); assert_eq!(d.current_speeds[Wheel::Fl as usize], 23.0);
-        d.straight(25.0); assert_eq!(d.current_speeds[Wheel::Fl as usize], 25.0);
-    }
-
-    #[test]
-    fn test_stiction_snap_to_zero_for_target_below_threshold() {
-        let driver = BaseDriver::new_bare_for_test();
-        assert_eq!(driver.update_speed(Wheel::Fl, 10.0), 0.0);
-    }
 }
