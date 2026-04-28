@@ -1129,6 +1129,7 @@ dependencies = [
  "approx",
  "arc-swap",
  "bytemuck",
+ "cc",
  "crossterm",
  "ctrlc",
  "fast_image_resize",

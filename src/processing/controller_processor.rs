@@ -79,6 +79,7 @@ mod tests {
             autonomous_planner: None,
             autonomous_parameters: None,
             motion_controller: None,
+            leds: None,
         };
         Arc::new(Config::from_schema(schema))
     }

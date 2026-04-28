@@ -198,6 +198,7 @@ mod tests {
             controller: vec![], sleep_time: 0.0, recording: false,
             sensors: std::collections::HashMap::new(),
             vision: None, autonomous_planner: None, autonomous_parameters: None, motion_controller: None,
+            leds: None,
         }
     }
 

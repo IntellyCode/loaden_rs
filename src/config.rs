@@ -234,6 +234,20 @@ impl MotionControllerSchema {
     }
 }
 
+#[derive(Debug, Clone, Deserialize, serde::Serialize)]
+pub struct LedsSchema {
+    pub pin: String,
+    pub count: u32,
+    pub brightness: f64,
+    pub flash_seconds: f64,
+    pub animation_frame_seconds: f64,
+    #[serde(default = "default_alive_interval")]
+    pub alive_interval: f64,
+    pub zones: HashMap<String, [u32; 2]>,
+    pub colors: HashMap<String, [u8; 3]>,
+}
+fn default_alive_interval() -> f64 { 8.0 }
+
 /// Intermediate deserialization target; sensors uses `Value` for strict-bool checking.
 #[derive(Debug, Clone, Deserialize, serde::Serialize)]
 struct RobotConfigRaw {
@@ -244,6 +258,7 @@ struct RobotConfigRaw {
     vision: Option<VisionSchema>, autonomous_planner: Option<AutonomousPlannerSchema>,
     autonomous_parameters: Option<AutonomousPlannerSchema>,
     motion_controller: Option<MotionControllerSchema>,
+    leds: Option<LedsSchema>,
 }
 
 /// Fully-validated top-level configuration.
@@ -255,6 +270,7 @@ pub struct RobotConfigSchema {
     pub autonomous_planner: Option<AutonomousPlannerSchema>,
     pub autonomous_parameters: Option<AutonomousPlannerSchema>,
     pub motion_controller: Option<MotionControllerSchema>,
+    pub leds: Option<LedsSchema>,
 }
 impl RobotConfigSchema {
     /// Deserialize from a `serde_json::Value` and run all validators.
@@ -286,6 +302,7 @@ impl RobotConfigSchema {
             sleep_time: raw.sleep_time, recording: raw.recording, sensors,
             vision: raw.vision, autonomous_planner: raw.autonomous_planner,
             autonomous_parameters: raw.autonomous_parameters, motion_controller: raw.motion_controller,
+            leds: raw.leds,
         })
     }
     fn parse_sensors(raw: &Value) -> Result<HashMap<String, bool>, ConfigError> {
@@ -330,6 +347,7 @@ impl Config {
     #[must_use] pub fn autonomous_planner(&self) -> Option<&AutonomousPlannerSchema> { self.data.autonomous_planner.as_ref() }
     #[must_use] pub fn autonomous_parameters(&self) -> Option<&AutonomousPlannerSchema> { self.data.autonomous_parameters.as_ref() }
     #[must_use] pub fn motion_controller(&self) -> Option<&MotionControllerSchema> { self.data.motion_controller.as_ref() }
+    #[must_use] pub fn leds(&self) -> Option<&LedsSchema> { self.data.leds.as_ref() }
     #[must_use] pub fn path(&self) -> &Path { &self.path }
     #[must_use]
     pub fn get_value(&self, key: &str) -> Option<Value> {

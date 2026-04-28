@@ -8,6 +8,7 @@ pub mod guiding;
 pub mod hardware;
 pub mod input;
 pub mod instructions;
+pub mod leds;
 pub mod motion;
 pub mod parallel;
 pub mod planning;

@@ -1,7 +1,9 @@
 //! Instruction system: `BaseDriverInstr` enum and `InstructionQueue`.
 pub mod base_driver;
+pub mod led;
 
 pub use base_driver::BaseDriverInstr;
+pub use led::LedInstr;
 
 use std::collections::VecDeque;
 use std::sync::{Condvar, Mutex};

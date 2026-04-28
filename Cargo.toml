@@ -49,6 +49,9 @@ pwm-pca9685 = "1.0"
 hailort-sys = "0.1.2"
 nb = "1"
 
+[build-dependencies]
+cc = "1"
+
 [dev-dependencies]
 approx = "0.5"
 rand = "0.8"
