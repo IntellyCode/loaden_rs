@@ -251,6 +251,18 @@ impl ReIdAssigner {
             .collect()
     }
 
+    /// Last matched cosine similarity for `person_id`, or `None` if the person is unknown
+    /// (e.g. `-1`) or the gallery has no record yet (e.g. just-registered → `NaN`).
+    #[must_use]
+    pub fn last_similarity(&self, person_id: i64) -> Option<f32> {
+        if person_id < 0 { return None; }
+        let idx = person_id as usize;
+        let sims = self.gallery.last_similarity();
+        if idx >= sims.len() { return None; }
+        let v = sims[idx];
+        if v.is_nan() { None } else { Some(v) }
+    }
+
     /// Expose for tests: update per-person median with (pid, depth) pairs and return smoothed depths.
     #[cfg(test)]
     pub(super) fn update_depths_for_test(&mut self, person_ids: &[i64], depths: &[f32]) -> Vec<f32> {

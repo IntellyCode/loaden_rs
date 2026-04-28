@@ -82,6 +82,8 @@ impl ManualRobot {
         let mut capabilities = Capabilities::new();
         capabilities.insert(base_op_id.clone(), driver_for_caps);
 
+        let driver_sleep = Duration::from_secs_f64(config.sleep_time());
+
         Self {
             config,
             context,
@@ -89,8 +91,8 @@ impl ManualRobot {
             driver_op_for_runner: Some(driver_for_runner),
             executor: Executor::new(capabilities),
             planner: ManualPlanner::new(base_op_id.clone()),
-            controller_runner: OperationRunner::new("ControllerOperation".to_string(), Duration::from_millis(1), false),
-            driver_runner: OperationRunner::new("BaseDriverOperation".to_string(), Duration::from_millis(10), true),
+            controller_runner: OperationRunner::new("ControllerOperation".to_string(), Duration::ZERO, false),
+            driver_runner: OperationRunner::new("BaseDriverOperation".to_string(), driver_sleep, true),
             base_op_id,
             shutdown_requested: Arc::new(AtomicBool::new(false)),
         }

@@ -148,6 +148,19 @@ impl VisionOperation {
 
         let (reid_tracks, smoothed_depths) = if tracks.nrows() > 0 {
             let (person_ids, depths) = p.reid.assign(&rgb_image, &tracks, &depth_arc.data);
+            use std::fmt::Write as _;
+            let mut k = String::with_capacity(40);
+            let mut v = String::with_capacity(8);
+            for &pid in &person_ids {
+                if pid < 0 { continue; }
+                k.clear(); v.clear();
+                let _ = write!(&mut k, "ReID:conf_id_{pid}");
+                match p.reid.last_similarity(pid) {
+                    Some(s) => { let _ = write!(&mut v, "{s:.3}"); }
+                    None => v.push('-'),
+                }
+                crate::logs::tab(&k, &v);
+            }
             let mut rt = tracks;
             for (i, pid) in person_ids.iter().enumerate() {
                 rt[[i, 4]] = *pid as f32;

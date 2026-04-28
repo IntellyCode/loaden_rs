@@ -116,9 +116,9 @@
     "reid": {
       "model": "models/osnet_x1_0_trained.hef",
       "refresh_interval": 5,
-      "similarity_threshold": 0.7,
+      "similarity_threshold": 0.6,
       "embedding_alpha": 0.7,
-      "min_update_confidence": 0.8,
+      "min_update_confidence": 0.7,
       "min_update_area_ratio": 0.015,
       "min_update_long_side_ratio": 0.2,
       "min_update_aspect_ratio": 1.2,

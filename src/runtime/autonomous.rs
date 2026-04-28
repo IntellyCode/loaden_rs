@@ -44,7 +44,7 @@ impl AutonomousRobot {
         let vision_op = VisionOperation::new(&config, Arc::clone(&hw));
         let vision_context = vision_op.context_handle();
         let mut vision_runner = OperationRunner::new(
-            "VisionOperation".to_string(), Duration::from_millis(10), true,
+            "VisionOperation".to_string(), Duration::ZERO, false,
         );
         vision_runner.start(vision_op);
 
@@ -62,7 +62,7 @@ impl AutonomousRobot {
             Arc::clone(&shared_driver), Arc::clone(&shared_queue), "BaseDriverOperation",
         );
         let mut driver_runner = OperationRunner::new(
-            "BaseDriverOperation".to_string(), Duration::from_millis(10), true,
+            "BaseDriverOperation".to_string(), Duration::from_secs_f64(config.sleep_time()), true,
         );
         driver_runner.start(driver_for_runner);
 
