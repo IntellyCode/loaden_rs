@@ -1,6 +1,6 @@
 # loaden_rs
 
-`loaden_rs` is the Rust runtime for the Loaden wall-building robot. It wires camera input, person detection/tracking, ReID, depth processing, autonomous guidance, manual control, motor output, LEDs, logging, and optional recording into a single robot process.
+`loaden_rs` is the Rust runtime for the Loaden robot. It wires camera input, person detection/tracking, ReID, depth processing, autonomous guidance, manual control, motor output, LEDs, logging, and optional recording into a single robot process.
 
 The port is still hardware- and model-dependent. This README documents what the current Rust crate exposes; it does not claim complete feature or performance parity with any Python codebase.
 
